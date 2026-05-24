@@ -1,0 +1,2050 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>AR Monster Hunt</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:'Segoe UI',system-ui,sans-serif;}
+
+/* ── CAMERA ── */
+#camera-view{position:fixed;top:0;left:0;width:100%;height:100%;object-fit:cover;z-index:0;}
+#no-cam-bg{position:fixed;inset:0;z-index:0;display:none;
+  background:radial-gradient(ellipse at 25% 35%,#0d1f3c,#050510);}
+
+/* ── CANVAS (particles + aura + fx) ── */
+#ar-canvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:1;pointer-events:none;}
+
+/* ── DOM MONSTERS LAYER ── */
+#monsters-layer{position:fixed;top:0;left:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:hidden;}
+
+/* Each monster card */
+.ar-monster{
+  position:absolute;
+  display:flex;flex-direction:column;align-items:center;
+  pointer-events:all;
+  transform:translateX(-50%) translateY(-50%);
+  cursor:pointer;
+  transition:filter 0.2s;
+}
+.ar-monster .m-emoji{
+  font-size:68px;
+  line-height:1;
+  display:block;
+  animation:mBob 2.8s ease-in-out infinite;
+  filter:drop-shadow(0 0 16px var(--tc,#f4c430));
+  user-select:none;
+}
+.ar-monster .m-hp-bar{
+  width:72px;height:7px;background:rgba(0,0,0,0.55);border-radius:4px;
+  overflow:hidden;margin-bottom:5px;border:1px solid rgba(255,255,255,0.12);
+}
+.ar-monster .m-hp-fill{
+  height:100%;border-radius:3px;background:#4caf50;transition:width .4s,background .4s;
+}
+.ar-monster .m-name-tag{
+  background:rgba(5,5,20,0.82);border:1px solid var(--tc,#f4c430);
+  color:#fff;font-size:12px;font-weight:700;padding:3px 10px;border-radius:20px;
+  margin-bottom:4px;white-space:nowrap;
+  box-shadow:0 0 12px var(--tc,#f4c430)44,inset 0 1px 0 rgba(255,255,255,0.08);
+  backdrop-filter:blur(4px);
+}
+.ar-monster .m-badge{
+  font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;
+  background:var(--tc,#f4c430)22;color:var(--tc,#f4c430);
+  border:1px solid var(--tc,#f4c430)55;
+}
+.ar-monster.selected .m-name-tag{
+  background:rgba(244,196,48,0.2);border-color:#f4c430;
+  box-shadow:0 0 18px #f4c43088;
+}
+@keyframes mBob{0%,100%{transform:translateY(0);}50%{transform:translateY(-14px);}}
+@keyframes mBob2{0%,100%{transform:translateY(-4px);}50%{transform:translateY(10px);}}
+@keyframes mBob3{0%,100%{transform:translateY(-8px);}50%{transform:translateY(5px);}}
+@keyframes mSpawn{0%{transform:scale(0) rotate(-20deg);opacity:0;}60%{transform:scale(1.2) rotate(3deg);opacity:1;}100%{transform:scale(1) rotate(0deg);opacity:1;}}
+
+/* ── UI LAYER ── */
+#ui-layer{position:fixed;inset:0;z-index:3;pointer-events:none;}
+
+/* ── TOP HUD ── */
+#hud-top{
+  position:absolute;top:0;left:0;right:0;
+  padding:14px 14px 20px;
+  display:flex;justify-content:space-between;align-items:flex-start;
+  background:linear-gradient(to bottom,rgba(0,0,0,0.7) 0%,rgba(0,0,0,0) 100%);
+  pointer-events:all;
+}
+#player-info{display:flex;flex-direction:column;gap:5px;}
+#player-name{color:#fff;font-size:14px;font-weight:800;letter-spacing:.5px;
+  text-shadow:0 1px 6px rgba(0,0,0,1);}
+#lv-row{display:flex;align-items:center;gap:7px;}
+#lv-badge{
+  background:linear-gradient(135deg,#f4c430,#e6a800);
+  color:#1a1000;font-size:11px;font-weight:900;
+  padding:3px 9px;border-radius:12px;letter-spacing:.5px;
+  box-shadow:0 2px 8px #f4c43044;
+}
+#xp-bar{
+  width:80px;height:6px;background:rgba(255,255,255,0.15);
+  border-radius:3px;overflow:hidden;
+}
+#xp-fill{height:100%;background:linear-gradient(90deg,#f4c430,#ff8c00);border-radius:3px;transition:width .5s;}
+#gps-badge{
+  font-size:10px;font-weight:700;padding:3px 9px;border-radius:10px;
+  margin-top:2px;display:inline-block;background:rgba(100,100,100,0.6);
+  color:#fff;letter-spacing:.3px;
+}
+
+/* Score */
+#score-box{
+  background:rgba(5,5,20,0.75);border:1px solid rgba(244,196,48,0.3);
+  border-radius:14px;padding:6px 14px;text-align:center;
+  backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,0.4);
+}
+#score-lbl{color:rgba(255,255,255,0.5);font-size:9px;letter-spacing:1.5px;text-transform:uppercase;}
+#score-val{color:#f4c430;font-size:22px;font-weight:900;line-height:1.1;
+  text-shadow:0 0 12px #f4c43088;}
+
+/* ── MONSTER COUNT BADGE ── */
+#monster-count-badge{
+  position:absolute;top:90px;left:50%;transform:translateX(-50%);
+  background:rgba(5,5,25,0.85);border:1px solid rgba(255,255,255,0.15);
+  border-radius:20px;padding:6px 16px;
+  display:flex;align-items:center;gap:8px;
+  backdrop-filter:blur(8px);pointer-events:none;opacity:0;transition:opacity .3s;
+}
+#monster-count-badge.show{opacity:1;}
+#mcb-dots{display:flex;gap:5px;}
+.mcb-dot{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,0.2);}
+.mcb-dot.active{background:#f4c430;box-shadow:0 0 6px #f4c430;}
+#mcb-text{color:#fff;font-size:12px;font-weight:600;}
+
+/* ── MONSTER INFO PANEL (selected) ── */
+#monster-panel{
+  position:absolute;bottom:100px;left:12px;right:12px;
+  background:rgba(5,5,25,0.88);
+  border:1px solid rgba(255,255,255,0.12);
+  border-radius:20px;padding:14px 16px 12px;
+  backdrop-filter:blur(12px);pointer-events:none;
+  opacity:0;transition:opacity .3s;
+  box-shadow:0 8px 32px rgba(0,0,0,0.5),inset 0 1px 0 rgba(255,255,255,0.06);
+}
+#monster-panel.show{opacity:1;}
+#mp-row{display:flex;align-items:center;gap:10px;}
+#mp-emoji-big{font-size:40px;line-height:1;}
+#mp-info{flex:1;}
+#mp-name{color:#fff;font-size:16px;font-weight:800;margin-bottom:3px;}
+#mp-type-row{display:flex;gap:6px;align-items:center;margin-bottom:6px;}
+#mp-type{display:inline-block;padding:2px 9px;border-radius:10px;font-size:11px;font-weight:700;}
+#mp-rarity{font-size:11px;color:rgba(255,255,255,0.4);}
+#mp-hp-bar{width:100%;height:6px;background:rgba(255,255,255,0.1);border-radius:3px;overflow:hidden;}
+#mp-hp-fill{height:100%;border-radius:3px;transition:width .4s;}
+#mp-hint{color:rgba(255,255,255,0.4);font-size:10px;margin-top:5px;text-align:right;}
+
+/* ── CROSSHAIR ── */
+#xhair{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:60px;height:60px;pointer-events:none;opacity:0.5;
+}
+#xhair::before,#xhair::after{content:'';position:absolute;background:rgba(255,255,255,0.8);border-radius:1px;}
+#xhair::before{width:1.5px;height:24px;left:50%;transform:translateX(-50%);}
+#xhair::after{height:1.5px;width:24px;top:50%;transform:translateY(-50%);}
+#xhair::before{box-shadow:0 18px 0 rgba(255,255,255,0.8);}
+#xhair-ring{position:absolute;inset:10px;border:1.5px solid rgba(255,255,255,0.4);border-radius:50%;}
+
+/* ── RADAR PULSE ── */
+#radar{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;}
+.pr{position:absolute;border:1.5px solid rgba(79,195,247,0.25);border-radius:50%;animation:pOut 3.5s ease-out infinite;}
+.pr:nth-child(2){animation-delay:1.2s;}.pr:nth-child(3){animation-delay:2.4s;}
+@keyframes pOut{0%{width:20px;height:20px;opacity:.6;margin:-10px 0 0 -10px;}100%{width:260px;height:260px;opacity:0;margin:-130px 0 0 -130px;}}
+
+/* ── HINT ── */
+#hint{
+  position:absolute;bottom:96px;left:50%;transform:translateX(-50%);
+  color:rgba(255,255,255,0.65);font-size:12px;pointer-events:none;
+  text-shadow:0 1px 4px rgba(0,0,0,1);white-space:nowrap;letter-spacing:.3px;
+}
+
+/* ── NAV BAR ── */
+#nav-bar{
+  position:absolute;bottom:0;left:0;right:0;
+  background:rgba(5,5,18,0.94);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border-top:1px solid rgba(255,255,255,0.08);
+  padding:8px 0 20px;
+  display:flex;justify-content:space-around;align-items:center;
+  pointer-events:all;
+  box-shadow:0 -4px 20px rgba(0,0,0,0.5);
+}
+.nav-btn{
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  background:none;border:none;color:rgba(255,255,255,0.4);
+  font-size:10px;font-weight:600;cursor:pointer;
+  padding:4px 12px;border-radius:12px;transition:color .2s;
+  letter-spacing:.3px;
+}
+.nav-btn.active{color:#f4c430;}
+.nav-btn .ni{font-size:22px;transition:transform .2s;}
+.nav-btn.active .ni{transform:scale(1.1);}
+
+/* ── CATCH FAB ── */
+#catch-fab{
+  background:linear-gradient(145deg,#ff5f4d,#ff8c00);
+  border:3px solid rgba(255,255,255,0.2);
+  width:68px;height:68px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:28px;cursor:pointer;margin-top:-22px;
+  box-shadow:0 4px 24px rgba(255,80,0,0.5),inset 0 1px 0 rgba(255,255,255,0.25);
+  transition:transform .1s,box-shadow .1s;
+  pointer-events:all;
+}
+#catch-fab:active{transform:scale(0.91);box-shadow:0 2px 12px rgba(255,80,0,0.4);}
+#catch-fab.disabled{
+  background:rgba(255,255,255,0.12);box-shadow:none;
+  border-color:rgba(255,255,255,0.1);cursor:default;
+}
+
+/* ── POKEBALL ── */
+#pokeball-anim{
+  position:fixed;width:48px;height:48px;
+  bottom:140px;left:50%;transform:translateX(-50%);
+  z-index:10;pointer-events:none;opacity:0;
+}
+
+/* ── NOTIFICATION ── */
+#notif{
+  position:absolute;top:88px;left:50%;transform:translateX(-50%);
+  background:rgba(5,5,22,0.9);color:#fff;
+  padding:10px 22px;border-radius:30px;
+  font-size:13px;font-weight:600;pointer-events:none;
+  opacity:0;transition:opacity .3s;white-space:nowrap;
+  backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.1);
+  box-shadow:0 4px 16px rgba(0,0,0,0.4);letter-spacing:.2px;
+}
+#notif.show{opacity:1;}
+
+/* ── CAM ERR ── */
+#cam-err{
+  position:absolute;top:76px;left:50%;transform:translateX(-50%);
+  background:rgba(220,50,0,.2);border:1px solid rgba(220,50,0,.4);
+  color:#ff9966;padding:8px 16px;border-radius:20px;
+  font-size:11px;pointer-events:none;display:none;z-index:5;white-space:nowrap;
+}
+
+/* ══ SCREENS ══ */
+.screen{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;}
+
+/* ── COLLECTION ── */
+#col-screen{background:linear-gradient(160deg,#04040f,#0c1128);}
+.screen-header{
+  padding:16px 16px 12px;display:flex;align-items:center;gap:10px;
+  border-bottom:1px solid rgba(255,255,255,0.07);
+  background:rgba(5,5,20,0.6);backdrop-filter:blur(8px);
+}
+.screen-header h2{color:#f4c430;font-size:18px;font-weight:800;flex:1;letter-spacing:.5px;}
+.back-btn{
+  background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);
+  color:#fff;width:36px;height:36px;border-radius:50%;font-size:16px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;
+}
+#col-stats{display:flex;gap:8px;padding:12px 14px;}
+.cstat{
+  flex:1;background:rgba(255,255,255,0.05);
+  border:1px solid rgba(255,255,255,0.08);
+  border-radius:14px;padding:10px 8px;text-align:center;
+}
+.cstat-val{color:#f4c430;font-size:18px;font-weight:900;}
+.cstat-lbl{color:rgba(255,255,255,0.4);font-size:9px;margin-top:3px;letter-spacing:.5px;text-transform:uppercase;}
+#col-filter{
+  display:flex;gap:6px;padding:0 12px 10px;
+  overflow-x:auto;scrollbar-width:none;
+}
+#col-filter::-webkit-scrollbar{display:none;}
+.filter-btn{
+  background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.1);
+  border-radius:20px;color:rgba(255,255,255,0.6);
+  font-size:11px;padding:5px 12px;cursor:pointer;white-space:nowrap;flex-shrink:0;
+  transition:all .2s;
+}
+.filter-btn.active{background:rgba(244,196,48,0.2);border-color:#f4c430;color:#f4c430;}
+#monster-grid{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  gap:7px;padding:0 12px 12px;overflow-y:auto;flex:1;
+}
+.mc{
+  background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.09);
+  border-radius:14px;padding:12px 4px;text-align:center;cursor:pointer;
+  transition:transform .15s,border-color .2s;
+}
+.mc:active{transform:scale(0.93);}
+.mc:not(.locked):hover{border-color:rgba(244,196,48,0.4);}
+.mc.locked{opacity:0.28;filter:grayscale(1);}
+.mc-emo{font-size:30px;margin-bottom:4px;}
+.mc-name{color:#fff;font-size:9px;font-weight:700;line-height:1.2;}
+.mc-cnt{color:rgba(255,255,255,0.35);font-size:9px;margin-top:2px;}
+.mc-rarity{font-size:8px;margin-top:2px;}
+
+/* ── DETAIL ── */
+#detail-screen{
+  position:fixed;inset:0;z-index:30;
+  background:linear-gradient(160deg,#04040f,#0c1128);
+  display:none;flex-direction:column;align-items:center;overflow-y:auto;padding-bottom:40px;
+}
+#detail-screen .back-btn{position:absolute;top:16px;left:16px;}
+#det-emoji{font-size:88px;margin-top:60px;animation:mBob 3s ease-in-out infinite;}
+#det-name{color:#fff;font-size:24px;font-weight:900;margin:12px 0 4px;letter-spacing:.5px;}
+#det-type-badge{padding:4px 18px;border-radius:20px;font-size:12px;font-weight:700;margin-bottom:12px;display:inline-block;}
+#det-rarity{font-size:14px;color:#f4c430;margin-bottom:20px;letter-spacing:2px;}
+.det-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;padding:0 18px;margin-bottom:18px;}
+.det-stat{
+  background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);
+  border-radius:14px;padding:12px;text-align:center;
+}
+.det-stat-val{color:#fff;font-size:18px;font-weight:900;}
+.det-stat-lbl{color:rgba(255,255,255,0.4);font-size:9px;margin-top:3px;text-transform:uppercase;letter-spacing:.5px;}
+.det-desc{color:rgba(255,255,255,0.6);font-size:13px;line-height:1.8;padding:0 18px;text-align:center;}
+
+/* ── MAP ── */
+#map-screen{background:#0a0a1a;position:fixed;inset:0;z-index:20;}
+#map-header{
+  padding:14px;display:flex;align-items:center;gap:10px;
+  background:rgba(4,4,16,0.95);backdrop-filter:blur(10px);
+  border-bottom:1px solid rgba(255,255,255,0.07);z-index:1;flex-shrink:0;
+}
+#map-header h2{color:#f4c430;font-size:17px;font-weight:800;flex:1;letter-spacing:.5px;}
+#leaflet-map{flex:1;min-height:0;}
+#map-legend{
+  position:absolute;bottom:14px;left:12px;
+  background:rgba(4,4,18,0.9);border:1px solid rgba(255,255,255,0.1);
+  border-radius:12px;padding:10px 14px;backdrop-filter:blur(8px);z-index:10;
+}
+#map-legend div{display:flex;align-items:center;gap:7px;font-size:10px;color:rgba(255,255,255,0.7);margin-bottom:4px;}
+#map-legend div:last-child{margin:0;}
+.leg-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.88);}
+.leaflet-container{background:#0c1128;}
+.leaflet-control-zoom a{background:rgba(8,8,25,0.92)!important;color:#f4c430!important;border-color:rgba(255,255,255,0.15)!important;}
+
+/* ── DEX ── */
+#dex-screen{background:linear-gradient(160deg,#04040f,#0c1128);}
+#dex-search{
+  width:100%;background:rgba(255,255,255,0.07);
+  border:1px solid rgba(255,255,255,0.1);border-radius:12px;
+  padding:10px 14px;color:#fff;font-size:13px;outline:none;
+  transition:border-color .2s;
+}
+#dex-search:focus{border-color:rgba(244,196,48,0.5);}
+
+/* ── CAUGHT SCREEN ── */
+#caught-screen{
+  position:fixed;inset:0;z-index:40;
+  background:rgba(0,0,0,0.92);
+  display:none;flex-direction:column;align-items:center;justify-content:center;
+  padding:40px 24px;
+}
+.caught-shine{
+  position:absolute;inset:0;
+  background:radial-gradient(ellipse at 50% 30%,rgba(244,196,48,0.12),transparent 65%);
+  pointer-events:none;
+}
+.caught-emo{font-size:90px;animation:cPop .6s cubic-bezier(.34,1.56,.64,1);margin-bottom:16px;position:relative;z-index:1;}
+#caught-title{
+  color:#f4c430;font-size:26px;font-weight:900;margin-bottom:6px;
+  letter-spacing:1px;text-shadow:0 0 20px #f4c43066;position:relative;z-index:1;
+}
+#caught-desc{color:rgba(255,255,255,0.65);font-size:14px;margin-bottom:8px;position:relative;z-index:1;}
+#caught-xp{
+  color:#4fc3f7;font-size:28px;font-weight:900;margin-bottom:24px;
+  text-shadow:0 0 16px #4fc3f766;position:relative;z-index:1;letter-spacing:1px;
+}
+.caught-stats{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:10px;
+  width:100%;max-width:280px;margin-bottom:20px;position:relative;z-index:1;
+}
+.cs-box{
+  background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.1);
+  border-radius:14px;padding:12px 6px;text-align:center;
+}
+.cs-val{color:#fff;font-size:15px;font-weight:800;}
+.cs-lbl{color:rgba(255,255,255,0.4);font-size:9px;margin-top:3px;text-transform:uppercase;letter-spacing:.5px;}
+#caught-remaining{
+  color:rgba(255,255,255,0.45);font-size:12px;margin-bottom:16px;
+  text-align:center;position:relative;z-index:1;
+}
+#continue-btn{
+  background:linear-gradient(135deg,rgba(244,196,48,0.2),rgba(255,140,0,0.2));
+  color:#f4c430;border:1px solid rgba(244,196,48,0.4);
+  padding:14px 44px;border-radius:50px;font-size:15px;font-weight:700;cursor:pointer;
+  position:relative;z-index:1;letter-spacing:.5px;transition:all .2s;
+}
+#continue-btn:active{transform:scale(0.96);}
+@keyframes cPop{0%{transform:scale(0) rotate(-15deg);opacity:0;}70%{transform:scale(1.15) rotate(3deg);}100%{transform:scale(1) rotate(0deg);opacity:1;}}
+
+/* ── BALL MENU ── */
+#ball-menu { transition: opacity .2s; }
+/* ── SHOP ── */
+.sell-card{
+  display:flex;align-items:center;gap:12px;
+  background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);
+  border-radius:14px;padding:12px 14px;margin-bottom:8px;
+  transition:border-color .2s;
+}
+.sell-card:hover{border-color:rgba(244,196,48,0.3);}
+.sell-card .sc-emoji{font-size:38px;flex-shrink:0;}
+.sell-card .sc-info{flex:1;min-width:0;}
+.sell-card .sc-name{color:#fff;font-size:13px;font-weight:700;margin-bottom:2px;}
+.sell-card .sc-meta{color:rgba(255,255,255,0.4);font-size:11px;margin-bottom:4px;}
+.sell-card .sc-count{color:#4fc3f7;font-size:11px;font-weight:600;}
+.sell-btn{
+  background:linear-gradient(135deg,#f4c430,#ff8c00);
+  color:#1a1000;border:none;border-radius:10px;
+  padding:7px 14px;font-size:12px;font-weight:800;cursor:pointer;
+  white-space:nowrap;flex-shrink:0;
+}
+.sell-btn:active{transform:scale(0.95);}
+.sell-btn.disabled{background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.3);cursor:default;}
+.buy-card{
+  display:flex;align-items:center;gap:12px;
+  background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);
+  border-radius:14px;padding:14px;margin-bottom:8px;
+  transition:border-color .2s;
+}
+.buy-card .bc-ball{flex-shrink:0;}
+.buy-card .bc-info{flex:1;min-width:0;}
+.buy-card .bc-name{color:#fff;font-size:13px;font-weight:700;margin-bottom:2px;}
+.buy-card .bc-desc{color:rgba(255,255,255,0.4);font-size:11px;margin-bottom:4px;line-height:1.5;}
+.buy-card .bc-owned{color:#4fc3f7;font-size:11px;font-weight:600;}
+.buy-btn{
+  background:linear-gradient(135deg,#1565c0,#0d47a1);
+  color:#fff;border:1px solid rgba(100,180,255,0.3);border-radius:10px;
+  padding:7px 14px;font-size:12px;font-weight:800;cursor:pointer;
+  white-space:nowrap;flex-shrink:0;
+  display:flex;flex-direction:column;align-items:center;gap:1px;
+}
+.buy-btn:active{transform:scale(0.95);}
+.buy-btn.no-coin{background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.1);
+  color:rgba(255,255,255,0.3);cursor:default;}
+/* ── START SCREEN ── */
+#start-screen{
+  position:fixed;inset:0;z-index:100;
+  background:linear-gradient(160deg,#030308,#0b1025,#180e28);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px;
+}
+.ss-logo{font-size:80px;animation:mBob 3s ease-in-out infinite;margin-bottom:18px;}
+.ss-title{
+  color:#f4c430;font-size:36px;font-weight:900;letter-spacing:4px;
+  text-align:center;margin-bottom:8px;
+  text-shadow:0 0 40px #f4c43055,0 2px 0 rgba(0,0,0,0.5);
+}
+.ss-sub{color:rgba(255,255,255,0.5);font-size:14px;text-align:center;line-height:1.8;margin-bottom:32px;}
+.ss-feats{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:300px;margin-bottom:36px;}
+.ss-feat{
+  background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.09);
+  border-radius:16px;padding:14px 10px;text-align:center;
+  font-size:12px;color:rgba(255,255,255,0.7);font-weight:600;
+}
+.ss-feat span{display:block;font-size:26px;margin-bottom:6px;}
+#start-btn{
+  background:linear-gradient(135deg,#f4c430,#ff8c00);
+  color:#1a1000;font-size:18px;font-weight:900;
+  padding:17px 56px;border:none;border-radius:50px;cursor:pointer;
+  letter-spacing:1.5px;text-transform:uppercase;
+  box-shadow:0 6px 32px rgba(244,196,48,0.45),inset 0 1px 0 rgba(255,255,255,0.3);
+  transition:transform .1s,box-shadow .1s;
+}
+#start-btn:active{transform:scale(0.96);}
+</style>
+</head>
+<body>
+
+<!-- START -->
+<div id="start-screen">
+  <canvas id="ss-canvas" style="position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;"></canvas>
+  <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;padding:32px 24px;">
+    <div class="ss-logo" style="font-size:90px;margin-bottom:0;">🐲</div>
+    <div style="font-size:11px;font-weight:700;letter-spacing:3px;color:rgba(255,255,255,0.35);text-transform:uppercase;margin-bottom:10px;">augmented reality</div>
+    <h1 class="ss-title">AR MONSTER<br>HUNT</h1>
+    <p class="ss-sub" style="margin-bottom:48px;font-size:13px;">Temukan &amp; tangkap monster di dunia nyata</p>
+    <button id="start-btn" onclick="startGame()">⚡ MULAI SEKARANG</button>
+    <div style="margin-top:20px;color:rgba(255,255,255,0.2);font-size:10px;letter-spacing:1px;">100 MONSTER • GPS • AR KAMERA</div>
+  </div>
+</div>
+
+<video id="camera-view" autoplay muted playsinline></video>
+<div id="no-cam-bg"></div>
+<canvas id="ar-canvas"></canvas>
+<div id="monsters-layer"></div>
+<div id="cam-err">⚠ Mode simulasi — kamera tidak tersedia</div>
+
+<div id="ui-layer">
+  <div id="radar"><div class="pr"></div><div class="pr"></div><div class="pr"></div></div>
+  <div id="xhair"><div id="xhair-ring"></div></div>
+
+  <!-- TOP HUD -->
+  <div id="hud-top">
+    <div id="player-info">
+      <div id="player-name">🎮 Trainer</div>
+      <div id="lv-row">
+        <div id="lv-badge">LV 1</div>
+        <div id="xp-bar"><div id="xp-fill" style="width:0%"></div></div>
+      </div>
+      <div id="gps-badge">🔄 GPS...</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end;">
+      <div id="score-box">
+        <div id="score-lbl">SKOR</div>
+        <div id="score-val">0</div>
+      </div>
+      <div id="coin-box" onclick="switchTab('shop')"
+        style="background:rgba(5,5,20,0.75);border:1px solid rgba(255,196,0,0.4);
+          border-radius:12px;padding:4px 12px;text-align:center;
+          backdrop-filter:blur(8px);cursor:pointer;pointer-events:all;">
+        <div style="color:rgba(255,255,255,0.5);font-size:8px;letter-spacing:1px;">KOIN</div>
+        <div id="coin-val" style="color:#f4c430;font-size:16px;font-weight:900;line-height:1.1;">🪙 0</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Monster count -->
+  <div id="monster-count-badge">
+    <div id="mcb-dots">
+      <div class="mcb-dot"></div>
+      <div class="mcb-dot"></div>
+      <div class="mcb-dot"></div>
+    </div>
+    <div id="mcb-text">0 monster</div>
+  </div>
+
+  <div id="notif"></div>
+
+  <!-- Monster panel -->
+  <div id="monster-panel">
+    <div id="mp-row">
+      <div id="mp-emoji-big"></div>
+      <div id="mp-info">
+        <div id="mp-name">???</div>
+        <div id="mp-type-row">
+          <div id="mp-type"></div>
+          <div id="mp-rarity"></div>
+        </div>
+        <div id="mp-hp-bar"><div id="mp-hp-fill" style="width:100%"></div></div>
+      </div>
+    </div>
+    <div id="mp-hint">Tap monster untuk memilih · Tap 🎯 untuk melempar</div>
+  </div>
+
+  <div id="hint">Arahkan kamera ke sekitarmu</div>
+
+  <!-- NAV -->
+  <div id="nav-bar">
+    <button class="nav-btn active" id="nav-ar" onclick="switchTab('ar')">
+      <span class="ni">📷</span>AR Hunt
+    </button>
+    <button class="nav-btn" id="nav-map" onclick="switchTab('map')">
+      <span class="ni">🗺️</span>Peta
+    </button>
+    <div style="display:flex;flex-direction:column;align-items:center;margin-top:-22px;gap:4px;pointer-events:all;">
+      <div id="ball-select-btn" onclick="openBallMenu()"
+        style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.15);
+          border-radius:10px;padding:3px 8px;display:flex;align-items:center;gap:4px;
+          flex-direction:column;cursor:pointer;">
+      </div>
+      <div id="catch-fab" onclick="throwBall()">🎯</div>
+    </div>
+    <button class="nav-btn" id="nav-col" onclick="switchTab('col')">
+      <span class="ni">📦</span>Koleksi
+    </button>
+    <button class="nav-btn" id="nav-dex" onclick="switchTab('dex')">
+      <span class="ni">📖</span>Dex
+    </button>
+    <button class="nav-btn" id="nav-shop" onclick="switchTab('shop')">
+      <span class="ni">🏪</span>Toko
+    </button>
+  </div>
+</div>
+
+<!-- Pokeball SVG -->
+<svg id="pokeball-anim" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="24" cy="24" r="23" fill="#fff" stroke="#2a2a2a" stroke-width="1.5"/>
+  <path d="M1 24 Q24 24 47 24" stroke="#2a2a2a" stroke-width="1.5"/>
+  <path d="M1 24 Q5 10 24 4 Q43 10 47 24" fill="#e74c3c"/>
+  <circle cx="24" cy="24" r="7.5" fill="#fff" stroke="#2a2a2a" stroke-width="1.5"/>
+  <circle cx="24" cy="24" r="3.5" fill="#2a2a2a"/>
+</svg>
+
+<!-- COLLECTION -->
+<div id="col-screen" class="screen">
+  <div class="screen-header">
+    <button class="back-btn" onclick="switchTab('ar')">←</button>
+    <h2>📦 Koleksi Monster</h2>
+  </div>
+  <div id="col-stats">
+    <div class="cstat"><div class="cstat-val" id="cs-caught">0</div><div class="cstat-lbl">Tertangkap</div></div>
+    <div class="cstat"><div class="cstat-val" id="cs-types">0/100</div><div class="cstat-lbl">Jenis</div></div>
+    <div class="cstat"><div class="cstat-val" id="cs-score">0</div><div class="cstat-lbl">Total XP</div></div>
+  </div>
+  <div id="col-filter">
+    <button class="filter-btn active" onclick="filterCol('all',this)">Semua</button>
+    <button class="filter-btn" onclick="filterCol('Api',this)">🔥 Api</button>
+    <button class="filter-btn" onclick="filterCol('Air',this)">💧 Air</button>
+    <button class="filter-btn" onclick="filterCol('Listrik',this)">⚡ Listrik</button>
+    <button class="filter-btn" onclick="filterCol('Alam',this)">🌿 Alam</button>
+    <button class="filter-btn" onclick="filterCol('Es',this)">❄️ Es</button>
+    <button class="filter-btn" onclick="filterCol('Gelap',this)">🌑 Gelap</button>
+    <button class="filter-btn" onclick="filterCol('Naga',this)">🐉 Naga</button>
+    <button class="filter-btn" onclick="filterCol('Hantu',this)">👻 Hantu</button>
+    <button class="filter-btn" onclick="filterCol('Batu',this)">🪨 Batu</button>
+    <button class="filter-btn" onclick="filterCol('Racun',this)">☠️ Racun</button>
+    <button class="filter-btn" onclick="filterCol('Psikis',this)">🔮 Psikis</button>
+    <button class="filter-btn" onclick="filterCol('Terbang',this)">🌬️ Terbang</button>
+    <button class="filter-btn" onclick="filterCol('Baja',this)">⚙️ Baja</button>
+  </div>
+  <div id="monster-grid"></div>
+</div>
+
+<!-- DETAIL -->
+<div id="detail-screen">
+  <button class="back-btn" onclick="closeDetail()">←</button>
+  <div id="det-emoji">🐲</div>
+  <div id="det-name">Monster</div>
+  <div id="det-type-badge">Tipe</div>
+  <div id="det-rarity">⭐</div>
+  <div class="det-stats">
+    <div class="det-stat"><div class="det-stat-val" id="det-hp">—</div><div class="det-stat-lbl">HP</div></div>
+    <div class="det-stat"><div class="det-stat-val" id="det-xp">—</div><div class="det-stat-lbl">XP</div></div>
+    <div class="det-stat"><div class="det-stat-val" id="det-count">0</div><div class="det-stat-lbl">Ditangkap</div></div>
+    <div class="det-stat"><div class="det-stat-val" id="det-atk" style="font-size:11px;">—</div><div class="det-stat-lbl">Serangan</div></div>
+  </div>
+  <p class="det-desc" id="det-desc"></p>
+</div>
+
+<!-- MAP -->
+<div id="map-screen" class="screen" style="position:fixed;inset:0;z-index:20;">
+  <div id="map-header">
+    <button class="back-btn" onclick="switchTab('ar')">←</button>
+    <h2>🗺️ Peta Monster</h2>
+    <button onclick="reshuffleMapMonsters()" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);color:rgba(255,255,255,0.7);padding:6px 12px;border-radius:14px;font-size:11px;font-weight:600;cursor:pointer;margin-right:6px;">🔄 Respawn</button>
+    <button onclick="centerMap()" style="background:rgba(244,196,48,0.18);border:1px solid rgba(244,196,48,0.4);color:#f4c430;padding:6px 12px;border-radius:14px;font-size:11px;font-weight:700;cursor:pointer;">📍 Lokasiku</button>
+  </div>
+  <div id="leaflet-map" style="flex:1;"></div>
+  <div id="map-legend">
+    <div><div class="leg-dot" style="background:#f4c430;"></div>Trainer (Kamu)</div>
+    <div><div class="leg-dot" style="background:#ff4d4d;"></div>Monster Aktif AR</div>
+    <div><div class="leg-dot" style="background:#ffaa00;"></div>Monster Liar (8)</div>
+    <div><div class="leg-dot" style="background:#4fc3f7;"></div>Sudah Ditangkap</div>
+  </div>
+</div>
+
+<!-- SHOP -->
+<div id="shop-screen" class="screen" style="background:linear-gradient(160deg,#04040f,#0c1128);">
+  <div class="screen-header">
+    <button class="back-btn" onclick="switchTab('ar')">←</button>
+    <h2>🏪 Toko Monster</h2>
+    <div id="shop-coins" style="background:rgba(244,196,48,0.15);border:1px solid rgba(244,196,48,0.4);
+      border-radius:12px;padding:4px 12px;color:#f4c430;font-size:13px;font-weight:800;">🪙 0</div>
+  </div>
+  <!-- TABS inside shop -->
+  <div style="display:flex;border-bottom:1px solid rgba(255,255,255,0.07);">
+    <button id="shop-tab-sell" onclick="shopTab('sell')"
+      style="flex:1;padding:11px;background:rgba(244,196,48,0.12);border:none;color:#f4c430;
+        font-size:13px;font-weight:700;cursor:pointer;letter-spacing:.3px;">
+      💰 Jual Monster
+    </button>
+    <button id="shop-tab-buy" onclick="shopTab('buy')"
+      style="flex:1;padding:11px;background:none;border:none;color:rgba(255,255,255,0.4);
+        font-size:13px;font-weight:700;cursor:pointer;letter-spacing:.3px;">
+      🛒 Beli Poké Ball
+    </button>
+  </div>
+  <!-- SELL PANEL -->
+  <div id="shop-sell-panel" style="overflow-y:auto;flex:1;padding:12px;">
+    <div style="background:rgba(244,196,48,0.08);border:1px solid rgba(244,196,48,0.2);
+      border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:12px;color:rgba(255,255,255,0.6);line-height:1.7;">
+      💡 Jual monster yang sudah terlalu banyak untuk mendapatkan <b style="color:#f4c430;">Koin 🪙</b>.
+      Koin digunakan untuk membeli Poké Ball di toko!<br>
+      <span style="color:rgba(255,255,255,0.35);font-size:10px;">Common=10🪙 • Uncommon=25🪙 • Rare=60🪙 • Epic=120🪙 • Legend=300🪙</span>
+    </div>
+    <div id="sell-list"></div>
+  </div>
+  <!-- BUY PANEL -->
+  <div id="shop-buy-panel" style="overflow-y:auto;flex:1;padding:12px;display:none;">
+    <div style="background:rgba(79,195,247,0.08);border:1px solid rgba(79,195,247,0.2);
+      border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:12px;color:rgba(255,255,255,0.6);line-height:1.7;">
+      🛒 Beli Poké Ball menggunakan Koin yang didapat dari menjual monster.
+    </div>
+    <div id="buy-list"></div>
+  </div>
+</div>
+
+<!-- DEX -->
+<div id="dex-screen" class="screen">
+  <div class="screen-header">
+    <button class="back-btn" onclick="switchTab('ar')">←</button>
+    <h2>📖 Monster Dex</h2>
+    <span id="dex-progress" style="color:rgba(255,255,255,0.4);font-size:12px;font-weight:600;">0/100</span>
+  </div>
+  <div style="padding:10px 14px;">
+    <input id="dex-search" type="text" placeholder="🔍 Cari nama atau tipe..." oninput="renderDex()">
+  </div>
+  <div id="dex-list" style="overflow-y:auto;flex:1;padding:0 14px 14px;"></div>
+</div>
+
+<!-- CAUGHT -->
+<div id="caught-screen">
+  <div class="caught-shine"></div>
+  <div class="caught-emo" id="caught-emo">🐲</div>
+  <div id="caught-title">TERTANGKAP!</div>
+  <div id="caught-desc"></div>
+  <div id="caught-xp">+0 XP</div>
+  <div class="caught-stats">
+    <div class="cs-box"><div class="cs-val" id="cs-hp">—</div><div class="cs-lbl">HP</div></div>
+    <div class="cs-box"><div class="cs-val" id="cs-type">—</div><div class="cs-lbl">Tipe</div></div>
+    <div class="cs-box"><div class="cs-val" id="cs-rare">★</div><div class="cs-lbl">Rarity</div></div>
+  </div>
+  <div id="caught-remaining"></div>
+  <button id="continue-btn" onclick="hideCaught()">Lanjutkan Berburu →</button>
+</div>
+
+<!-- Ball Menu -->
+<div id="ball-menu" style="
+  position:fixed;bottom:105px;left:50%;transform:translateX(-50%);
+  background:rgba(5,5,20,0.95);border:1px solid rgba(255,255,255,0.12);
+  border-radius:20px;padding:12px;display:none;gap:6px;
+  flex-wrap:wrap;justify-content:center;max-width:320px;
+  backdrop-filter:blur(16px);z-index:15;
+  box-shadow:0 -4px 32px rgba(0,0,0,0.6);
+"></div>
+
+<script>
+// Start screen particle animation
+(function(){
+  const c=document.getElementById('ss-canvas');
+  if(!c)return;
+  const x=c.getContext('2d');
+  let W,H,pts=[];
+  function resize(){W=c.width=c.offsetWidth;H=c.height=c.offsetHeight;pts=Array.from({length:60},()=>({
+    x:Math.random()*W,y:Math.random()*H,
+    vx:(Math.random()-0.5)*0.4,vy:(Math.random()-0.5)*0.4,
+    r:1+Math.random()*2.5,
+    color:['#f4c430','#4fc3f7','#ff6b35','#9c88ff'][Math.floor(Math.random()*4)],
+    phase:Math.random()*Math.PI*2
+  }));}
+  window.addEventListener('resize',resize);resize();
+  let t=0;
+  function frame(){
+    t+=0.015;x.clearRect(0,0,W,H);
+    pts.forEach(p=>{
+      p.x+=p.vx;p.y+=p.vy;
+      if(p.x<0)p.x=W;if(p.x>W)p.x=0;
+      if(p.y<0)p.y=H;if(p.y>H)p.y=0;
+      x.save();x.globalAlpha=(0.3+0.3*Math.sin(t+p.phase));x.fillStyle=p.color;
+      x.beginPath();x.arc(p.x,p.y,p.r,0,Math.PI*2);x.fill();x.restore();
+    });
+    // Draw connecting lines
+    pts.forEach((p,i)=>{pts.slice(i+1).forEach(q=>{
+      const d=Math.hypot(p.x-q.x,p.y-q.y);
+      if(d<80){x.save();x.globalAlpha=(1-d/80)*0.1;x.strokeStyle='#4fc3f7';x.lineWidth=.5;
+        x.beginPath();x.moveTo(p.x,p.y);x.lineTo(q.x,q.y);x.stroke();x.restore();}
+    });});
+    requestAnimationFrame(frame);
+  }
+  frame();
+})();
+</script>
+
+<script>
+
+
+
+
+
+const MONSTERS = [
+// ── API (13) ──
+{id:'pyrofox',      name:'Pyrofox',       emoji:'🦊', type:'Api',     color:'#ff4500', hp:80,  xp:50,  rarity:'Common',   atk:'Flame Dash',     desc:'Rubah api yang lincah. Bulunya membakar siapa pun yang menyentuhnya.'},
+{id:'flamephoenix', name:'Flamephoenix',  emoji:'🔥', type:'Api',     color:'#ff3d00', hp:170, xp:120, rarity:'Epic',     atk:'Rebirth Flame',  desc:'Phoenix api yang bisa hidup kembali. Api birunya adalah yang paling panas.'},
+{id:'solarburst',   name:'Solarburst',    emoji:'☀️', type:'Api',     color:'#ff9800', hp:140, xp:110, rarity:'Epic',     atk:'Solar Beam',     desc:'Menyerap energi surya. Semakin terik matahari semakin kuat ia.'},
+{id:'embercat',     name:'Embercat',      emoji:'🐈', type:'Api',     color:'#ff6b35', hp:55,  xp:32,  rarity:'Common',   atk:'Ember Claw',     desc:'Kucing kecil dengan cakar membara. Ia meninggalkan jejak hangus di lantai.'},
+{id:'lavabull',     name:'Lavabull',      emoji:'🐂', type:'Api',     color:'#cc3300', hp:190, xp:140, rarity:'Rare',     atk:'Magma Charge',   desc:'Banteng lava yang tubuhnya mengalirkan magma panas. Sangat berbahaya.'},
+{id:'ignitebat',    name:'Ignitebat',     emoji:'🦇', type:'Api',     color:'#ff5500', hp:65,  xp:38,  rarity:'Common',   atk:'Firebite',       desc:'Kelelawar api yang terbang di malam hari meninggalkan jejak bara.'},
+{id:'volcanoworm',  name:'Volcanoworm',   emoji:'🪱', type:'Api',     color:'#cc4400', hp:100, xp:72,  rarity:'Uncommon', atk:'Lava Burrow',    desc:'Cacing raksasa yang hidup di dalam magma. Melubangi bumi saat bergerak.'},
+{id:'scorchdrake',  name:'Scorchdrake',   emoji:'🐊', type:'Api',     color:'#ff4000', hp:145, xp:105, rarity:'Rare',     atk:'Inferno Bite',   desc:'Buaya bara yang napasnya mencapai 1000 derajat Celsius.'},
+{id:'pyromoth',     name:'Pyromoth',      emoji:'🦋', type:'Api',     color:'#ff7700', hp:70,  xp:48,  rarity:'Common',   atk:'Flare Wing',     desc:'Kupu-kupu api yang cantik. Sayapnya meninggalkan percikan saat terbang.'},
+{id:'infernolion',  name:'Infernolion',   emoji:'🦁', type:'Api',     color:'#dd3300', hp:155, xp:112, rarity:'Epic',     atk:'Mane Blaze',     desc:'Raja hutan yang tubuhnya membara. Raungannya bisa memulai kebakaran hutan.'},
+{id:'ashspirit',    name:'Ashspirit',     emoji:'💨', type:'Api',     color:'#ff8844', hp:85,  xp:60,  rarity:'Uncommon', atk:'Ash Cloud',      desc:'Roh abu yang melayang bebas. Tubuhnya selalu meninggalkan serbuk abu hitam.'},
+{id:'cometail',     name:'Cometail',      emoji:'🌠', type:'Api',     color:'#ff5533', hp:120, xp:88,  rarity:'Rare',     atk:'Meteor Strike',  desc:'Monster komet yang jatuh dari angkasa. Ekornya meninggalkan garis api di langit.'},
+{id:'magmaqueen',   name:'Magmaqueen',    emoji:'👑', type:'Api',     color:'#ff2200', hp:250, xp:200, rarity:'Legendary',atk:'Crown Eruption', desc:'Ratu magma yang duduk di tahta lava. Penampilannya yang menawan menyembunyikan bahaya besar.'},
+
+// ── AIR (10) ──
+{id:'aquatoad',     name:'Aquatoad',      emoji:'🐸', type:'Air',     color:'#1e90ff', hp:70,  xp:40,  rarity:'Common',   atk:'Bubble Burst',   desc:'Katak air yang menyemburkan gelembung kuat dari mulutnya.'},
+{id:'aquaserpent',  name:'Aquaserpent',   emoji:'🐍', type:'Air',     color:'#006994', hp:95,  xp:65,  rarity:'Uncommon', atk:'Tidal Wave',     desc:'Ular laut raksasa yang bergerak luar biasa cepat di dalam air.'},
+{id:'coralfish',    name:'Coralfish',     emoji:'🐠', type:'Air',     color:'#00bfff', hp:50,  xp:28,  rarity:'Common',   atk:'Spray Fin',      desc:'Ikan karang yang warna-warni. Sirip tajamnya menyembur air bertekanan tinggi.'},
+{id:'stormwhale',   name:'Stormwhale',    emoji:'🐋', type:'Air',     color:'#005580', hp:220, xp:170, rarity:'Legendary',atk:'Tsunami Blast',  desc:'Paus badai yang berenang menembus awan. Suaranya bisa menenggelamkan kapal.'},
+{id:'mistyjellyfish',name:'Mistyjellyfish',emoji:'🪼',type:'Air',    color:'#44bbff', hp:75,  xp:52,  rarity:'Common',   atk:'Sting Spray',    desc:'Ubur-ubur mistis yang bercahaya di air gelap. Sengatannya melumpuhkan seketika.'},
+{id:'tidecrab',     name:'Tidecrab',      emoji:'🦀', type:'Air',     color:'#007baa', hp:90,  xp:62,  rarity:'Uncommon', atk:'Pincer Wave',    desc:'Kepiting pasang-surut yang capitnya bisa memanipulasi arus laut.'},
+{id:'frostshark',   name:'Frostshark',    emoji:'🦈', type:'Air',     color:'#0077bb', hp:130, xp:92,  rarity:'Rare',     atk:'Arctic Bite',    desc:'Hiu kutub yang membekukan air di sekitarnya saat berenang.'},
+{id:'seafoam',      name:'Seafoam',       emoji:'🌊', type:'Air',     color:'#00aacc', hp:85,  xp:58,  rarity:'Uncommon', atk:'Foam Crash',     desc:'Roh busa laut yang berubah bentuk sesukanya. Tubuhnya selalu lembap dan licin.'},
+{id:'waterbuffalo', name:'Waterbuffalo',  emoji:'🦬', type:'Air',     color:'#1155aa', hp:160, xp:115, rarity:'Rare',     atk:'Flood Rush',     desc:'Kerbau air ajaib yang berlari di atas permukaan air tanpa tenggelam.'},
+{id:'pearlgod',     name:'Pearlgod',      emoji:'🐚', type:'Air',     color:'#aaddff', hp:200, xp:155, rarity:'Epic',     atk:'Pearl Tsunami',  desc:'Dewa mutiara yang tinggal di kedalaman samudra. Mutiara-mutiara di tubuhnya memiliki kekuatan magis.'},
+
+// ── LISTRIK (10) ──
+{id:'voltwing',     name:'Voltwing',      emoji:'🦅', type:'Listrik', color:'#f4c430', hp:60,  xp:45,  rarity:'Common',   atk:'Thunder Dive',   desc:'Elang listrik yang terbang dengan kecepatan kilat.'},
+{id:'thundercat',   name:'Thundercat',    emoji:'🐱', type:'Listrik', color:'#ffd700', hp:55,  xp:30,  rarity:'Common',   atk:'Static Paw',     desc:'Kucing listrik yang menghasilkan setrum kecil saat dimanjakan.'},
+{id:'stormdrake',   name:'Stormdrake',    emoji:'🌪️', type:'Listrik', color:'#9c27b0', hp:130, xp:95,  rarity:'Epic',     atk:'Tornado Strike', desc:'Naga badai yang mengendalikan angin dan petir sekaligus.'},
+{id:'boltbeetle',   name:'Boltbeetle',    emoji:'🪲', type:'Listrik', color:'#ffcc00', hp:68,  xp:44,  rarity:'Common',   atk:'Shock Dive',     desc:'Kumbang listrik yang selalu berdengung saat terbang. Sengatannya seperti tersengat PLN.'},
+{id:'plasmagorilla', name:'Plasmagorilla',emoji:'🦍', type:'Listrik', color:'#ddaa00', hp:150, xp:108, rarity:'Rare',     atk:'Plasma Pound',   desc:'Gorila plasma yang bisa menghantarkan listrik ke seluruh tubuhnya.'},
+{id:'neonjellyfish', name:'Neonjellyfish',emoji:'🫧', type:'Listrik', color:'#ffee00', hp:72,  xp:50,  rarity:'Common',   atk:'Neon Sting',     desc:'Ubur-ubur neon yang bersinar terang di malam hari. Sengatannya berkilat.'},
+{id:'thundertiger', name:'Thundertiger',  emoji:'🐯', type:'Listrik', color:'#ff9900', hp:135, xp:98,  rarity:'Rare',     atk:'Lightning Roar', desc:'Harimau petir yang lorengnya berupa jalur aliran listrik. Amat berbahaya.'},
+{id:'zapdragon',    name:'Zapdragon',     emoji:'🐲', type:'Listrik', color:'#ccaa00', hp:175, xp:130, rarity:'Epic',     atk:'Zap Breath',     desc:'Naga kilat yang memancarkan petir dari mulutnya bak senjata laser.'},
+{id:'electrorat',   name:'Electrorat',   emoji:'🐀', type:'Listrik', color:'#ffdd22', hp:45,  xp:25,  rarity:'Common',   atk:'Shock Nibble',   desc:'Tikus listrik yang kecil tapi berbahaya. Suka menggigit kabel.'},
+{id:'stormgod',     name:'Stormgod',     emoji:'⛈️', type:'Listrik', color:'#6600cc', hp:240, xp:190, rarity:'Legendary',atk:'Divine Thunder', desc:'Dewa badai yang mengontrol cuaca seluruh wilayah. Sangat amat langka.'},
+
+// ── ALAM (10) ──
+{id:'leafaura',     name:'Leafaura',      emoji:'🌿', type:'Alam',    color:'#32cd32', hp:65,  xp:35,  rarity:'Common',   atk:'Vine Whip',      desc:'Monster daun yang hidup di taman kota. Menyembuhkan diri di bawah sinar matahari.'},
+{id:'mossmander',   name:'Mossmander',   emoji:'🦎', type:'Alam',    color:'#4caf50', hp:70,  xp:42,  rarity:'Common',   atk:'Spore Cloud',    desc:'Salamander lumut yang menghasilkan spora penyembuhan.'},
+{id:'treant',       name:'Treant',        emoji:'🌲', type:'Alam',    color:'#228b22', hp:200, xp:145, rarity:'Epic',     atk:'Branch Slam',    desc:'Pohon raksasa yang bisa berjalan. Usianya ribuan tahun, sangat bijaksana.'},
+{id:'flowerwasp',   name:'Flowerwasp',   emoji:'🐝', type:'Alam',    color:'#7ec850', hp:58,  xp:34,  rarity:'Common',   atk:'Pollen Blast',   desc:'Lebah bunga yang menyebarkan serbuk sari beracun kepada musuh.'},
+{id:'mossgator',    name:'Mossgator',    emoji:'🐊', type:'Alam',    color:'#2e8b57', hp:130, xp:94,  rarity:'Rare',     atk:'Root Snap',      desc:'Buaya lumut yang kamuflasenya sempurna di dalam rawa. Sulit dilihat.'},
+{id:'fernfairy',    name:'Fernfairy',    emoji:'🧚', type:'Alam',    color:'#66dd44', hp:60,  xp:38,  rarity:'Uncommon', atk:'Leaf Dance',     desc:'Peri pakis yang menari di antara daun. Ia bisa menyusutkan ukurannya sendiri.'},
+{id:'vinehydra',    name:'Vinehydra',    emoji:'🐙', type:'Alam',    color:'#339944', hp:160, xp:118, rarity:'Rare',     atk:'Vine Tangle',    desc:'Hydra sulur yang memiliki delapan leher akar. Setiap leher dipotong tumbuh dua.'},
+{id:'shroomdemon',  name:'Shroomdemon', emoji:'🍄', type:'Alam',    color:'#88cc44', hp:90,  xp:65,  rarity:'Uncommon', atk:'Mycelium Wave',  desc:'Iblis jamur yang menyebarkan spora hipnotis. Korbannya berjalan mengikuti perintahnya.'},
+{id:'junglelord',   name:'Junglelord',   emoji:'🦧', type:'Alam',    color:'#117733', hp:190, xp:140, rarity:'Epic',     atk:'Jungle Fury',    desc:'Raja hutan purba yang menguasai semua makhluk hijau di sekitarnya.'},
+{id:'worldtree',    name:'Worldtree',    emoji:'🌳', type:'Alam',    color:'#004400', hp:260, xp:210, rarity:'Legendary',atk:'Genesis Bloom',  desc:'Pohon dunia yang menjadi sumber kehidupan seluruh alam. Penampilan yang sangat langka.'},
+
+// ── ES (8) ──
+{id:'frostpup',     name:'Frostpup',     emoji:'🐺', type:'Es',      color:'#00bcd4', hp:75,  xp:55,  rarity:'Uncommon', atk:'Blizzard Fang',  desc:'Anak serigala es yang meninggalkan jejak beku.'},
+{id:'blizzardpaw',  name:'Blizzardpaw',  emoji:'🐾', type:'Es',      color:'#80deea', hp:88,  xp:60,  rarity:'Uncommon', atk:'Ice Storm',      desc:'Monster kaki es yang meninggalkan jejak salju di mana pun ia pergi.'},
+{id:'frostbear',    name:'Frostbear',    emoji:'🐻‍❄️',type:'Es',      color:'#b0e0e6', hp:160, xp:115, rarity:'Rare',     atk:'Polar Crush',    desc:'Beruang kutub raksasa yang menghembus udara beku. Ramah kecuali diganggu.'},
+{id:'icequeen',     name:'Icequeen',     emoji:'❄️', type:'Es',      color:'#4fc3f7', hp:195, xp:150, rarity:'Epic',     atk:'Frost Nova',     desc:'Ratu es yang bisa membekukan seluruh kota dalam sekejap. Kecantikannya mematikan.'},
+{id:'sleetbird',    name:'Sleetbird',    emoji:'🐦', type:'Es',      color:'#aaddee', hp:62,  xp:40,  rarity:'Common',   atk:'Ice Wing',       desc:'Burung hujan es yang paruhnya tajam seperti jarum es. Terbang di awan rendah.'},
+{id:'glacierserpent',name:'Glacierserpent',emoji:'🐉',type:'Es',     color:'#0099bb', hp:180, xp:133, rarity:'Epic',     atk:'Glacier Coil',   desc:'Ular gletser raksasa yang membekukan apa pun yang dipeluknya.'},
+{id:'snowghost',    name:'Snowghost',    emoji:'👻', type:'Es',      color:'#cceeee', hp:95,  xp:68,  rarity:'Uncommon', atk:'Blizzard Wail',  desc:'Hantu salju yang merasuki badai salju. Suaranya terdengar seperti angin dingin.'},
+{id:'absolutezero', name:'AbsoluteZero', emoji:'🌨️', type:'Es',      color:'#001133', hp:230, xp:180, rarity:'Legendary',atk:'Zero Freeze',    desc:'Entitas suhu absolut yang menyentuh segalanya menjadi nol Kelvin. Amat langka.'},
+
+// ── GELAP (9) ──
+{id:'shadowbear',   name:'Shadowbear',   emoji:'🐻', type:'Gelap',   color:'#6a0dad', hp:120, xp:80,  rarity:'Rare',     atk:'Dark Crush',     desc:'Beruang bayangan yang muncul saat malam. Menyerap cahaya di sekitarnya.'},
+{id:'shadowkitsune',name:'Shadowkitsune',emoji:'🦊', type:'Gelap',   color:'#4a0080', hp:105, xp:85,  rarity:'Rare',     atk:'Shadow Clone',   desc:'Kitsune bayangan dengan tujuh ekor. Menciptakan ilusi untuk mengecoh lawan.'},
+{id:'voidwraith',   name:'Voidwraith',   emoji:'🌑', type:'Gelap',   color:'#212121', hp:160, xp:125, rarity:'Legendary',atk:'Void Drain',     desc:'Hantu kehampaan yang menyerap energi semua makhluk di dekatnya.'},
+{id:'duskpanther',  name:'Duskpanther',  emoji:'🐆', type:'Gelap',   color:'#330055', hp:110, xp:78,  rarity:'Rare',     atk:'Midnight Pounce',desc:'Macan tutul senja yang hanya terlihat pada momen pergantian siang-malam.'},
+{id:'umbracrow',    name:'Umbracrow',    emoji:'🦜', type:'Gelap',   color:'#220033', hp:72,  xp:50,  rarity:'Uncommon', atk:'Dark Screech',   desc:'Burung beo kegelapan yang meniru suara apapun untuk mengelabui mangsa.'},
+{id:'nightstalker', name:'Nightstalker', emoji:'🕷️', type:'Gelap',   color:'#440066', hp:88,  xp:62,  rarity:'Uncommon', atk:'Venom Web',      desc:'Laba-laba malam yang merajut jaring tak terlihat di kegelapan.'},
+{id:'darkwyrm',     name:'Darkwyrm',     emoji:'🐲', type:'Gelap',   color:'#5c0088', hp:165, xp:120, rarity:'Epic',     atk:'Darkness Breath',desc:'Naga kegelapan yang memancarkan energi gelap dari mulutnya.'},
+{id:'abyssfiend',   name:'Abyssfiend',   emoji:'😈', type:'Gelap',   color:'#330000', hp:145, xp:105, rarity:'Rare',     atk:'Abyss Pull',     desc:'Iblis dari kedalaman yang menarik korban ke jurang tanpa dasar.'},
+{id:'shadowlord',   name:'Shadowlord',   emoji:'🧿', type:'Gelap',   color:'#000033', hp:270, xp:220, rarity:'Legendary',atk:'Shadow Realm',   desc:'Penguasa kegelapan yang bisa memindahkan seluruh area ke dimensi bayangan.'},
+
+// ── NAGA (7) ──
+{id:'dragonfin',    name:'Dragonfin',    emoji:'🐉', type:'Naga',    color:'#ff6b35', hp:200, xp:150, rarity:'Legendary',atk:'Dragon Breath',  desc:'Naga legendaris yang amat langka. Kemunculannya pertanda sesuatu besar.'},
+{id:'wyvernling',   name:'Wyvernling',   emoji:'🦖', type:'Naga',    color:'#cc5522', hp:80,  xp:55,  rarity:'Common',   atk:'Wing Slash',     desc:'Bayi wyvern yang sudah cukup berbahaya. Sayapnya tajam seperti pisau.'},
+{id:'draconite',    name:'Draconite',    emoji:'🪨', type:'Naga',    color:'#993300', hp:140, xp:100, rarity:'Rare',     atk:'Scale Crush',    desc:'Naga batu yang sisiknya bisa digunakan sebagai tameng paling kuat.'},
+{id:'serpentknight',name:'Serpentknight',emoji:'🗡️', type:'Naga',    color:'#cc4400', hp:155, xp:112, rarity:'Epic',     atk:'Dragon Lance',   desc:'Ksatria ular naga yang mewarisi kekuatan naga kuno dan keahlian bertempur.'},
+{id:'golddragon',   name:'Golddragon',   emoji:'✨', type:'Naga',    color:'#ffaa00', hp:210, xp:162, rarity:'Legendary',atk:'Gold Nova',      desc:'Naga emas yang dipercaya membawa keberuntungan. Sangat langka ditemukan.'},
+{id:'thunderwyrm',  name:'Thunderwyrm',  emoji:'🌩️', type:'Naga',    color:'#aa6600', hp:170, xp:125, rarity:'Epic',     atk:'Thunder Coil',   desc:'Naga petir berbentuk ular yang melilit dan menyengat dengan badai.'},
+{id:'cosmicdragon', name:'Cosmicdragon', emoji:'🌌', type:'Naga',    color:'#550099', hp:280, xp:230, rarity:'Legendary',atk:'Cosmic Roar',    desc:'Naga kosmik yang berukuran sebesar galaksi. Hanya bayangan kecilnya yang bisa dilihat.'},
+
+// ── HANTU (8) ──
+{id:'ghostwolf',    name:'Ghostwolf',    emoji:'👻', type:'Hantu',   color:'#9c88ff', hp:90,  xp:70,  rarity:'Rare',     atk:'Phantom Howl',   desc:'Serigala hantu yang tidak kasat mata. Suaranya terdengar di malam buta.'},
+{id:'banshee',      name:'Banshee',      emoji:'😱', type:'Hantu',   color:'#bb99ff', hp:100, xp:72,  rarity:'Rare',     atk:'Soul Scream',    desc:'Banshee yang teriakannya meramalkan kematian. Kemunculannya pertanda buruk.'},
+{id:'poltergeist',  name:'Poltergeist',  emoji:'🎃', type:'Hantu',   color:'#aa77ff', hp:75,  xp:52,  rarity:'Uncommon', atk:'Chaos Toss',     desc:'Hantu nakal yang suka melempar barang dan membuat kekacauan.'},
+{id:'wraithqueen',  name:'Wraithqueen',  emoji:'👸', type:'Hantu',   color:'#8855ee', hp:185, xp:138, rarity:'Epic',     atk:'Wraith Storm',   desc:'Ratu roh yang memerintah seluruh hantu di suatu kawasan.'},
+{id:'spiritfox',    name:'Spiritfox',    emoji:'🦊', type:'Hantu',   color:'#cc99ff', hp:82,  xp:58,  rarity:'Uncommon', atk:'Spirit Bite',    desc:'Rubah roh yang bisa menerobos tembok fisik. Jejak kakinya tidak ada.'},
+{id:'soulreaper',   name:'Soulreaper',   emoji:'💀', type:'Hantu',   color:'#660099', hp:170, xp:128, rarity:'Epic',     atk:'Soul Drain',     desc:'Penuai jiwa yang berkeliaran mencari energi vital makhluk hidup.'},
+{id:'phantomshark', name:'Phantomshark', emoji:'🦈', type:'Hantu',   color:'#7744cc', hp:135, xp:98,  rarity:'Rare',     atk:'Ghost Bite',     desc:'Hiu hantu yang berenang menembus daratan layaknya di dalam air.'},
+{id:'veilgod',      name:'Veilgod',      emoji:'🌫️', type:'Hantu',   color:'#4400aa', hp:245, xp:195, rarity:'Legendary',atk:'Veil Collapse',  desc:'Dewa tirai antara dunia hidup dan mati. Kehadirannya membekukan waktu.'},
+
+// ── BATU (7) ──
+{id:'rockgolem',    name:'Rockgolem',    emoji:'🗿', type:'Batu',    color:'#8d6e63', hp:150, xp:100, rarity:'Rare',     atk:'Boulder Slam',   desc:'Golem batu purba yang sangat lambat tapi amat kuat. Kulitnya sekeras granit.'},
+{id:'crystalcrush', name:'Crystalcrush', emoji:'💎', type:'Batu',    color:'#00e5ff', hp:110, xp:90,  rarity:'Rare',     atk:'Crystal Shard',  desc:'Monster kristal yang tubuhnya memantulkan cahaya. Hidup di tempat tinggi.'},
+{id:'ironclad',     name:'Ironclad',     emoji:'🦕', type:'Batu',    color:'#607d8b', hp:180, xp:130, rarity:'Epic',     atk:'Iron Tail',      desc:'Dinosaurus baja purba yang tubuhnya dilapisi logam kuno.'},
+{id:'geomite',      name:'Geomite',      emoji:'🪸', type:'Batu',    color:'#a0522d', hp:62,  xp:38,  rarity:'Common',   atk:'Stone Bite',     desc:'Rayap batu yang menggigit batu besar jadi kecil. Koloninya bisa meratakan gunung.'},
+{id:'quakemole',    name:'Quakemole',    emoji:'🦔', type:'Batu',    color:'#6d4c41', hp:95,  xp:67,  rarity:'Uncommon', atk:'Quake Dig',      desc:'Landak bumi yang bisa menggali terowongan dan memicu gempa bumi kecil.'},
+{id:'obsidiandrake',name:'Obsidiandrake',emoji:'🐊', type:'Batu',    color:'#212121', hp:195, xp:142, rarity:'Epic',     atk:'Obsidian Jaw',   desc:'Buaya obsidian yang tubuhnya terbuat dari bebatuan vulkanik hitam mengkilap.'},
+{id:'earthtitan',   name:'Earthtitan',   emoji:'🏔️', type:'Batu',    color:'#5d4037', hp:265, xp:215, rarity:'Legendary',atk:'Titan Stomp',    desc:'Titan bumi yang setiap langkahnya menciptakan gempa 8 skala richter.'},
+
+// ── RACUN (7) ──
+{id:'toxifrog',     name:'Toxifrog',     emoji:'🐸', type:'Racun',   color:'#8bc34a', hp:72,  xp:48,  rarity:'Common',   atk:'Poison Spit',    desc:'Katak beracun warna cerah. Kulitnya menyekresi racun saraf yang kuat.'},
+{id:'venomdrake',   name:'Venomdrake',   emoji:'🐲', type:'Racun',   color:'#558b2f', hp:145, xp:103, rarity:'Rare',     atk:'Venom Rain',     desc:'Naga racun yang menyemprotkan hujan bisa dari ketinggian.'},
+{id:'acidwasp',     name:'Acidwasp',     emoji:'🐝', type:'Racun',   color:'#689f38', hp:60,  xp:40,  rarity:'Common',   atk:'Acid Sting',     desc:'Tawon asam yang sengatannya melarutkan logam. Jangan pernah mendekati sarangnya.'},
+{id:'plaguerat',    name:'Plaguerat',    emoji:'🐀', type:'Racun',   color:'#4caf50', hp:80,  xp:55,  rarity:'Uncommon', atk:'Plague Bite',    desc:'Tikus wabah yang membawa penyakit mematikan. Jejak kakinya menyebarkan racun.'},
+{id:'oozeblob',     name:'Oozeblob',     emoji:'🫧', type:'Racun',   color:'#76ff03', hp:100, xp:72,  rarity:'Uncommon', atk:'Toxic Blob',     desc:'Gumpalan lendir hidup yang membubarkan diri dan menyatu kembali. Sulit ditangkap.'},
+{id:'cobraknight',  name:'Cobraknight',  emoji:'🐍', type:'Racun',   color:'#33691e', hp:135, xp:97,  rarity:'Rare',     atk:'King Venom',     desc:'Ksatria ular kobra yang mahkotanya mengandung racun paling mematikan.'},
+{id:'toxicgod',     name:'Toxicgod',     emoji:'☠️', type:'Racun',   color:'#1b5e20', hp:235, xp:185, rarity:'Legendary',atk:'Pestilence',     desc:'Dewa racun yang dengan satu hembusan nafas bisa meracuni seluruh lautan.'},
+
+// ── PSIKIS (6) ──
+{id:'mindshroom',   name:'Mindshroom',   emoji:'🍄', type:'Psikis',  color:'#e91e63', hp:70,  xp:50,  rarity:'Common',   atk:'Mind Spore',     desc:'Jamur psikis yang mengeluarkan spora halusinasi yang sangat kuat.'},
+{id:'dreamcat',     name:'Dreamcat',     emoji:'😺', type:'Psikis',  color:'#f06292', hp:65,  xp:44,  rarity:'Common',   atk:'Dream Claw',     desc:'Kucing mimpi yang masuk ke alam bawah sadar manusia saat tidur.'},
+{id:'psybird',      name:'Psybird',      emoji:'🦜', type:'Psikis',  color:'#ad1457', hp:85,  xp:62,  rarity:'Uncommon', atk:'Psychic Screech',desc:'Burung psikis yang teriakannya mempengaruhi pikiran semua yang mendengar.'},
+{id:'mindbender',   name:'Mindbender',   emoji:'🧠', type:'Psikis',  color:'#880e4f', hp:140, xp:102, rarity:'Rare',     atk:'Brain Crush',    desc:'Makhluk otak yang membaca dan memanipulasi pikiran dengan mudah.'},
+{id:'telepathking', name:'Telepathking', emoji:'👁️', type:'Psikis',  color:'#6a0030', hp:185, xp:138, rarity:'Epic',     atk:'Mind Control',   desc:'Raja telepati yang bisa mengendalikan ribuan pikiran secara bersamaan.'},
+{id:'cosmicmind',   name:'Cosmicmind',   emoji:'🌀', type:'Psikis',  color:'#3d0020', hp:255, xp:205, rarity:'Legendary',atk:'Reality Warp',   desc:'Pikiran kosmik yang melampaui dimensi. Kehadirannya mendistorsi realita.'},
+
+// ── TERBANG (6) ──
+{id:'wingsprite',   name:'Wingsprite',   emoji:'🧚', type:'Terbang', color:'#00b0ff', hp:55,  xp:35,  rarity:'Common',   atk:'Air Slash',      desc:'Peri angin yang terbang tanpa henti. Sayapnya meninggalkan jejak cahaya biru.'},
+{id:'skywhale',     name:'Skywhale',     emoji:'🐋', type:'Terbang', color:'#0288d1', hp:175, xp:128, rarity:'Epic',     atk:'Sky Crash',      desc:'Paus langit raksasa yang berenang di antara awan. Bayangannya menutupi kota.'},
+{id:'stormhawk',    name:'Stormhawk',    emoji:'🦅', type:'Terbang', color:'#0277bd', hp:90,  xp:65,  rarity:'Uncommon', atk:'Gale Strike',    desc:'Elang badai yang terbang di ketinggian 10.000 meter dan menyelam secepat kilat.'},
+{id:'cloudmanta',   name:'Cloudmanta',   emoji:'🦋', type:'Terbang', color:'#01579b', hp:115, xp:82,  rarity:'Rare',     atk:'Cloud Sweep',    desc:'Pari awan yang melayang tenang di antara awan kumulus seperti terbang di lautan.'},
+{id:'tempestbird',  name:'Tempestbird',  emoji:'🦤', type:'Terbang', color:'#003580', hp:145, xp:105, rarity:'Rare',     atk:'Tempest Wing',   desc:'Burung badai yang kepakan sayapnya menciptakan tornado mini.'},
+{id:'windgod',      name:'Windgod',      emoji:'💨', type:'Terbang', color:'#002266', hp:250, xp:200, rarity:'Legendary',atk:'Cyclone God',    desc:'Dewa angin yang tubuhnya terbuat dari udara murni. Tidak bisa disentuh.'},
+
+// ── BAJA (4) ──
+{id:'ironmouse',    name:'Ironmouse',    emoji:'🐭', type:'Baja',    color:'#90a4ae', hp:65,  xp:44,  rarity:'Common',   atk:'Steel Bite',     desc:'Tikus besi yang giginya bisa memotong baja 10 cm dalam satu gigitan.'},
+{id:'mechagorilla', name:'Mechagorilla', emoji:'🦍', type:'Baja',    color:'#607d8b', hp:170, xp:122, rarity:'Rare',     atk:'Mecha Pound',    desc:'Gorila mekanikal yang tubuhnya terbuat dari titanium tercanggih.'},
+{id:'cyberdragon',  name:'Cyberdragon',  emoji:'🤖', type:'Baja',    color:'#455a64', hp:200, xp:152, rarity:'Epic',     atk:'Laser Breath',   desc:'Naga siber yang memadu teknologi masa depan dengan kekuatan naga purba.'},
+{id:'titanmech',    name:'Titanmech',    emoji:'⚙️', type:'Baja',    color:'#263238', hp:260, xp:210, rarity:'Legendary',atk:'Titan Cannon',   desc:'Mesin titan raksasa yang diciptakan oleh peradaban kuno yang hilang.'},
+];
+
+
+const TYPE_COLORS={
+  Api:'#ff4500',Air:'#1e90ff',Listrik:'#f4c430',Gelap:'#9c27b0',
+  Alam:'#32cd32',Es:'#00bcd4',Batu:'#8d6e63',Naga:'#ff6b35',Hantu:'#9c88ff',
+  Racun:'#8bc34a',Psikis:'#e91e63',Terbang:'#00b0ff',Baja:'#90a4ae'
+};
+const RARITY_STARS={Common:'⭐',Uncommon:'⭐⭐',Rare:'⭐⭐⭐',Epic:'⭐⭐⭐⭐',Legendary:'⭐⭐⭐⭐⭐'};
+const RARITY_SELL={Common:10,Uncommon:25,Rare:60,Epic:120,Legendary:300};
+const RARITY_WEIGHT={Common:40,Uncommon:28,Rare:18,Epic:10,Legendary:4};
+
+
+
+
+
+// ══════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════
+let score=0,level=1,xp=0,xpToNext=100,totalCaught=0,totalXP=0,coins=0;
+let collection={},caughtHistory=[];
+
+// Multi-monster AR system
+let arMonsters=[];          // live monsters on screen
+const MAX_AR_MONSTERS=1;
+let activeTarget=null;
+let isThrowing=false;
+
+// Map wild monsters
+let mapWildMonsters=[];
+const MAX_MAP_MONSTERS=8;
+
+let currentTab='ar';
+let playerLat=null,playerLng=null,gpsAccuracy=null,gpsWatchId=null;
+let map=null,playerMarker=null,accuracyCircle=null,monsterMarkers={};
+let colFilter='all';
+let loopId=null;
+let t=0;
+
+// Catch animation (canvas only – no emoji in it)
+let catchAnim={active:false,phase:0,cx:0,cy:0,color:'#f4c430',
+               rings:[],confetti:[],done:false,onDone:null};
+
+// ══════════════════════════════════════════
+// CANVAS (only for particles + aura glow + catch fx)
+// ══════════════════════════════════════════
+const canvas=document.getElementById('ar-canvas');
+const ctx=canvas.getContext('2d');
+function resizeCanvas(){
+  canvas.width=window.innerWidth;
+  canvas.height=window.innerHeight;
+  // re-position DOM monsters on resize
+  arMonsters.forEach(am=>positionDomMonster(am));
+}
+window.addEventListener('resize',resizeCanvas);
+resizeCanvas();
+
+// floating bg particles
+const particles=Array.from({length:16},()=>({
+  x:Math.random()*window.innerWidth, y:Math.random()*window.innerHeight,
+  size:1.5+Math.random()*3, speed:0.18+Math.random()*0.38,
+  phase:Math.random()*Math.PI*2,
+  color:['#4fc3f7','#f4c430','#ff6b35','#9c88ff','#32cd32','#ff4500'][Math.floor(Math.random()*6)]
+}));
+
+// ══════════════════════════════════════════
+// START
+// ══════════════════════════════════════════
+// ══ POKEBALL SYSTEM ══
+const POKEBALLS = [
+  {id:'poke',   name:'Poké Ball',    catchBonus:1.0,  color:'#e53935', color2:'#fff',
+   desc:'Bola standar. Gratis & tidak terbatas.',     cost:0,   shopCost:0,   owned:99, shopQty:10},
+  {id:'great',  name:'Great Ball',   catchBonus:1.5,  color:'#1565c0', color2:'#f4c430',
+   desc:'Efektivitas 1.5× lebih tinggi.',             cost:50,  shopCost:50,  owned:3,  shopQty:5},
+  {id:'ultra',  name:'Ultra Ball',   catchBonus:2.0,  color:'#f9a825', color2:'#212121',
+   desc:'Bola hitam-kuning, sangat efektif.',         cost:120, shopCost:120, owned:2,  shopQty:3},
+  {id:'master', name:'Master Ball',  catchBonus:99.0, color:'#6a1b9a', color2:'#fff',
+   desc:'Pasti berhasil! Hanya bisa dibeli 1×.',      cost:500, shopCost:500, owned:1,  shopQty:1},
+  {id:'heal',   name:'Heal Ball',    catchBonus:1.3,  color:'#e91e63', color2:'#fff',
+   desc:'Efektivitas 1.3×. Bonus HP monster.',        cost:60,  shopCost:60,  owned:2,  shopQty:5},
+  {id:'dusk',   name:'Dusk Ball',    catchBonus:1.8,  color:'#263238', color2:'#76ff03',
+   desc:'Efektif saat gelap. 1.8× catch rate.',       cost:90,  shopCost:90,  owned:1,  shopQty:3},
+  {id:'net',    name:'Net Ball',     catchBonus:1.6,  color:'#00838f', color2:'#fff',
+   desc:'Sangat efektif untuk tipe Air & Batu.',      cost:70,  shopCost:70,  owned:2,  shopQty:5},
+  {id:'timer',  name:'Timer Ball',   catchBonus:1.4,  color:'#bf360c', color2:'#fff',
+   desc:'Makin efektif semakin lama pertarungan.',    cost:80,  shopCost:80,  owned:1,  shopQty:3},
+];
+let selectedBall = POKEBALLS[0];
+let ballMenuOpen = false;
+
+function openBallMenu(){
+  const m = document.getElementById('ball-menu');
+  if(!m) return;
+  m.innerHTML='';
+  ballMenuOpen=!ballMenuOpen;
+  m.style.display=ballMenuOpen?'flex':'none';
+  POKEBALLS.forEach(b=>{
+    const el=document.createElement('div');
+    el.style.cssText=`display:flex;flex-direction:column;align-items:center;gap:3px;
+      padding:10px 8px;border-radius:14px;cursor:pointer;min-width:64px;
+      background:${b.id===selectedBall.id?'rgba(244,196,48,0.2)':'rgba(255,255,255,0.06)'};
+      border:1px solid ${b.id===selectedBall.id?'rgba(244,196,48,0.6)':'rgba(255,255,255,0.1)'};
+      opacity:${b.owned>0?1:0.35};`;
+    el.innerHTML=`
+      <div style="font-size:32px;">${makeBallSvg(b)}</div>
+      <div style="color:#fff;font-size:10px;font-weight:700;text-align:center;">${b.name}</div>
+      <div style="color:rgba(255,255,255,0.5);font-size:9px;">x${b.owned}</div>
+      <div style="color:#4fc3f7;font-size:9px;">×${b.catchBonus===99?'∞':b.catchBonus}</div>`;
+    if(b.owned>0) el.onclick=()=>{selectedBall=b;ballMenuOpen=false;m.style.display='none';updateBallBtn();showNotif(`${b.name} dipilih!`);};
+    m.appendChild(el);
+  });
+}
+
+function makeBallSvg(b,size=36){
+  return `<svg width="${size}" height="${size}" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="18" cy="18" r="17" fill="${b.color2}" stroke="#333" stroke-width="1"/>
+    <path d="M1 18 Q18 18 35 18" stroke="#333" stroke-width="1.2"/>
+    <path d="M1 18 Q4 8 18 3 Q32 8 35 18" fill="${b.color}"/>
+    <circle cx="18" cy="18" r="5.5" fill="${b.color2}" stroke="#333" stroke-width="1"/>
+    <circle cx="18" cy="18" r="2.5" fill="#333"/>
+    ${b.id==='master'?'<circle cx="18" cy="10" r="3" fill="#fff" opacity="0.4"/>':''}
+    ${b.id==='ultra'?'<rect x="16" y="5" width="4" height="8" rx="2" fill="#333"/>':''}
+    ${b.id==='heal'?'<path d="M15 10 h6 M18 7 v6" stroke="#e91e63" stroke-width="2" stroke-linecap="round"/>':''}
+    ${b.id==='dusk'?'<circle cx="18" cy="8" r="3" fill="#76ff03" opacity="0.8"/>':''}
+    ${b.id==='great'?'<path d="M12 18 Q18 12 24 18" fill="none" stroke="#f4c430" stroke-width="1.5"/>':''}
+  </svg>`;
+}
+
+function updateBallBtn(){
+  const btn=document.getElementById('ball-select-btn');
+  if(!btn)return;
+  btn.innerHTML=makeBallSvg(selectedBall)+`<span style="font-size:9px;color:rgba(255,255,255,0.7);margin-top:2px;">x${selectedBall.owned}</span>`;
+}
+
+// ══ BACKSOUND ══
+let audioCtx=null;
+let bgMusicNodes=[];
+let musicStarted=false;
+
+function initAudio(){
+  try{
+    audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+    playBgMusic();
+  }catch(e){console.log('audio not supported');}
+}
+
+function playBgMusic(){
+  if(!audioCtx||musicStarted)return;
+  musicStarted=true;
+  // Ambient AR adventure loop using Web Audio API
+  // Builds a gentle, mysterious adventure soundscape
+  const masterGain=audioCtx.createGain();
+  masterGain.gain.value=0.18;
+  masterGain.connect(audioCtx.destination);
+
+  // Reverb convolver for spacey feel
+  const convolver=audioCtx.createConvolver();
+  const reverbGain=audioCtx.createGain();
+  reverbGain.gain.value=0.4;
+  const impulse=makeImpulse(audioCtx,2.5,3);
+  convolver.buffer=impulse;
+  convolver.connect(reverbGain);
+  reverbGain.connect(masterGain);
+
+  // Melody notes — adventure scale
+  const melody=[
+    [261.6,0],[329.6,0.5],[392,1],[523.2,1.5],
+    [440,2.2],[392,2.8],[329.6,3.4],[261.6,4],
+    [293.7,4.8],[349.2,5.3],[440,5.9],[523.2,6.5],
+    [493.9,7.2],[440,7.7],[392,8.3],[329.6,8.9]
+  ];
+  const loopLen=10;
+
+  function scheduleNote(freq,startT,dur=0.35){
+    const osc=audioCtx.createOscillator();
+    const env=audioCtx.createGain();
+    osc.type='sine'; osc.frequency.value=freq;
+    env.gain.setValueAtTime(0,startT);
+    env.gain.linearRampToValueAtTime(0.5,startT+0.04);
+    env.gain.exponentialRampToValueAtTime(0.001,startT+dur);
+    osc.connect(env); env.connect(masterGain); env.connect(convolver);
+    osc.start(startT); osc.stop(startT+dur+0.05);
+  }
+
+  // Pad chords
+  function scheduleChord(freqs,startT,dur=1.5){
+    freqs.forEach(f=>{
+      const osc=audioCtx.createOscillator();
+      const env=audioCtx.createGain();
+      osc.type='triangle'; osc.frequency.value=f;
+      env.gain.setValueAtTime(0,startT);
+      env.gain.linearRampToValueAtTime(0.12,startT+0.3);
+      env.gain.setValueAtTime(0.12,startT+dur-0.3);
+      env.gain.linearRampToValueAtTime(0,startT+dur);
+      osc.connect(env); env.connect(reverbGain);
+      osc.start(startT); osc.stop(startT+dur+0.1);
+    });
+  }
+
+  // Bass pulse
+  function scheduleBass(freq,startT){
+    const osc=audioCtx.createOscillator();
+    const env=audioCtx.createGain();
+    osc.type='sine'; osc.frequency.value=freq/2;
+    env.gain.setValueAtTime(0,startT);
+    env.gain.linearRampToValueAtTime(0.3,startT+0.05);
+    env.gain.exponentialRampToValueAtTime(0.001,startT+0.6);
+    osc.connect(env); env.connect(masterGain);
+    osc.start(startT); osc.stop(startT+0.7);
+  }
+
+  function playLoop(offset){
+    const now=audioCtx.currentTime+offset;
+    melody.forEach(([f,t])=>scheduleNote(f,now+t));
+    scheduleChord([261.6,329.6,392],now,2.5);
+    scheduleChord([293.7,369.9,440],now+2.5,2.5);
+    scheduleChord([246.9,311.1,392],now+5,2.5);
+    scheduleChord([261.6,329.6,392],now+7.5,2.5);
+    [0,1,2,3,4,5,6,7].forEach(i=>scheduleBass(130.8,now+i*1.25));
+    // Schedule next loop
+    setTimeout(()=>playLoop(0),loopLen*1000-200);
+  }
+  playLoop(0.1);
+}
+
+function makeImpulse(ctx,duration,decay){
+  const len=ctx.sampleRate*duration;
+  const buf=ctx.createBuffer(2,len,ctx.sampleRate);
+  for(let c=0;c<2;c++){
+    const d=buf.getChannelData(c);
+    for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/len,decay);
+  }
+  return buf;
+}
+
+function playCatchSound(){
+  if(!audioCtx)return;
+  const now=audioCtx.currentTime;
+  [[523.2,0],[659.3,0.1],[783.9,0.2],[1046.5,0.35]].forEach(([f,t])=>{
+    const o=audioCtx.createOscillator();
+    const g=audioCtx.createGain();
+    o.type='sine';o.frequency.value=f;
+    g.gain.setValueAtTime(0.4,now+t);
+    g.gain.exponentialRampToValueAtTime(0.001,now+t+0.25);
+    o.connect(g);g.connect(audioCtx.destination);
+    o.start(now+t);o.stop(now+t+0.3);
+  });
+}
+
+function playMissSound(){
+  if(!audioCtx)return;
+  const now=audioCtx.currentTime;
+  const o=audioCtx.createOscillator();
+  const g=audioCtx.createGain();
+  o.type='sawtooth';o.frequency.value=220;
+  o.frequency.linearRampToValueAtTime(110,now+0.3);
+  g.gain.setValueAtTime(0.2,now);g.gain.exponentialRampToValueAtTime(0.001,now+0.3);
+  o.connect(g);g.connect(audioCtx.destination);
+  o.start(now);o.stop(now+0.35);
+}
+
+function playSpawnSound(){
+  if(!audioCtx)return;
+  const now=audioCtx.currentTime;
+  [[330,0],[440,0.08],[550,0.16],[440,0.24]].forEach(([f,t])=>{
+    const o=audioCtx.createOscillator();
+    const g=audioCtx.createGain();
+    o.type='triangle';o.frequency.value=f;
+    g.gain.setValueAtTime(0.15,now+t);g.gain.exponentialRampToValueAtTime(0.001,now+t+0.18);
+    o.connect(g);g.connect(audioCtx.destination);
+    o.start(now+t);o.stop(now+t+0.2);
+  });
+}
+
+async function startGame(){
+  document.getElementById('start-screen').style.display='none';
+  initAudio();
+  await initCamera();
+  initLocation();
+  spawnArMonster();
+  scheduleArSpawns();
+  if(loopId) cancelAnimationFrame(loopId);
+  loopId=requestAnimationFrame(gameLoop);
+  setTimeout(updateBallBtn,100);
+}
+
+async function initCamera(){
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},
+      audio:false
+    });
+    document.getElementById('camera-view').srcObject=s;
+    await document.getElementById('camera-view').play();
+  }catch(e){
+    document.getElementById('no-cam-bg').style.display='block';
+    document.getElementById('cam-err').style.display='block';
+  }
+}
+
+// ══════════════════════════════════════════
+// GPS
+// ══════════════════════════════════════════
+function initLocation(){
+  updateGpsBadge('searching');
+  if(!navigator.geolocation){playerLat=-5.45;playerLng=105.26;updateGpsBadge('none');return;}
+  navigator.geolocation.getCurrentPosition(onGpsOk,onGpsFail,
+    {enableHighAccuracy:false,timeout:10000,maximumAge:60000});
+  gpsWatchId=navigator.geolocation.watchPosition(onGpsOk,()=>{},
+    {enableHighAccuracy:true,timeout:20000,maximumAge:2000});
+  setTimeout(()=>{if(!playerLat){playerLat=-5.45;playerLng=105.26;updateGpsBadge('fallback');}},12000);
+}
+function onGpsOk(p){
+  playerLat=p.coords.latitude; playerLng=p.coords.longitude; gpsAccuracy=p.coords.accuracy;
+  updateGpsBadge('ok');
+  if(map&&playerMarker){playerMarker.setLatLng([playerLat,playerLng]);updateAccuracyCircle();}
+}
+function onGpsFail(e){
+  if(!playerLat){playerLat=-5.45;playerLng=105.26;}
+  updateGpsBadge(e.code===1?'denied':'error');
+}
+function updateGpsBadge(s){
+  const el=document.getElementById('gps-badge');if(!el)return;
+  const cfg={
+    searching:['🔄 GPS...','rgba(100,100,100,0.6)'],
+    ok:['📍 GPS OK','rgba(40,180,40,0.35)'],
+    denied:['❌ GPS Ditolak','rgba(220,50,0,0.4)'],
+    error:['⚠️ GPS Error','rgba(200,100,0,0.4)'],
+    fallback:['📍 Default','rgba(80,80,200,0.4)'],
+    none:['📍 Default','rgba(80,80,200,0.4)']
+  };
+  const[txt,bg]=cfg[s]||cfg.searching;
+  el.textContent=txt; el.style.background=bg;
+}
+
+// ══════════════════════════════════════════
+// MAP
+// ══════════════════════════════════════════
+function initMap(){
+  if(map)return;
+  const lat=playerLat||-5.45,lng=playerLng||105.26;
+  map=L.map('leaflet-map',{zoomControl:true,attributionControl:false});
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+  map.setView([lat,lng],15);
+  const ph=`<div style="position:relative;width:44px;height:58px;filter:drop-shadow(0 3px 8px rgba(244,196,48,0.8));">
+    <div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:36px;height:36px;
+      background:linear-gradient(135deg,#1565c0,#0d47a1);border-radius:50%;border:3px solid #f4c430;
+      display:flex;align-items:center;justify-content:center;font-size:18px;z-index:2;">🧑</div>
+    <div style="position:absolute;bottom:2px;left:50%;transform:translateX(-50%);
+      width:14px;height:6px;background:rgba(0,0,0,0.35);border-radius:50%;"></div>
+    <div style="position:absolute;top:0;left:50%;transform:translateX(-50%);
+      background:#f4c430;color:#000;font-size:8px;font-weight:800;padding:2px 6px;
+      border-radius:8px;white-space:nowrap;z-index:3;">🎮 Trainer</div>
+  </div>`;
+  const pi=L.divIcon({html:ph,iconSize:[44,58],iconAnchor:[22,54],className:''});
+  playerMarker=L.marker([lat,lng],{icon:pi,zIndexOffset:1000}).addTo(map)
+    .bindPopup('<b>🎮 Trainer</b><br>Posisi kamu sekarang');
+  updateAccuracyCircle();
+  spawnMapMonsters();
+  refreshMapDisplay();
+}
+function updateAccuracyCircle(){
+  if(!map||!playerLat)return;
+  const r=Math.min(Math.max(gpsAccuracy||50,10),400);
+  if(accuracyCircle){accuracyCircle.setLatLng([playerLat,playerLng]);accuracyCircle.setRadius(r);}
+  else accuracyCircle=L.circle([playerLat,playerLng],{radius:r,color:'#f4c430',
+    fillColor:'#f4c430',fillOpacity:0.06,weight:1.5,dashArray:'5 4',interactive:false}).addTo(map);
+}
+function spawnMapMonsters(){
+  mapWildMonsters=[];
+  const lat=playerLat||-5.45,lng=playerLng||105.26;
+  const used=new Set();
+  for(let i=0;i<MAX_MAP_MONSTERS;i++){
+    let m; let tries=0;
+    do{m=weightedRandom();tries++;}while(used.has(m.id)&&tries<30);
+    used.add(m.id);
+    const dist=0.0003+Math.random()*0.006;
+    const angle=Math.random()*Math.PI*2;
+    mapWildMonsters.push({
+      monster:{...m},
+      lat:lat+Math.sin(angle)*dist,
+      lng:lng+Math.cos(angle)*dist,
+      uid:'map_'+i
+    });
+  }
+}
+function refreshMapDisplay(){
+  if(!map)return;
+  Object.values(monsterMarkers).forEach(mk=>mk.remove());
+  monsterMarkers={};
+  // Wild map monsters
+  mapWildMonsters.forEach((wm,i)=>{
+    const m=wm.monster;
+    const tc=TYPE_COLORS[m.type]||'#ff4d4d';
+    const html=`<div style="text-align:center;cursor:pointer;">
+      <div style="font-size:30px;filter:drop-shadow(0 0 8px ${tc});">${m.emoji}</div>
+      <div style="background:${tc}dd;color:#fff;font-size:8px;font-weight:800;
+        padding:2px 7px;border-radius:6px;margin-top:-4px;white-space:nowrap;
+        border:1px solid ${tc};box-shadow:0 1px 4px rgba(0,0,0,0.5);">${m.name}</div>
+      <div style="font-size:8px;color:rgba(255,255,255,0.8);margin-top:1px;">${RARITY_STARS[m.rarity]||''}</div>
+    </div>`;
+    const mi=L.divIcon({html,iconSize:[54,62],iconAnchor:[27,62],className:''});
+    monsterMarkers['wild_'+i]=L.marker([wm.lat,wm.lng],{icon:mi,zIndexOffset:200+i})
+      .addTo(map)
+      .bindPopup(`<b>${m.emoji} ${m.name}</b><br>Tipe: <b>${m.type}</b><br>Rarity: ${RARITY_STARS[m.rarity]||m.rarity}<br>HP: ${m.hp} | XP: +${m.xp}<br><i style="color:#888;font-size:10px;">Temukan di sekitar area ini!</i>`);
+  });
+  // Active AR monsters (near player on map)
+  arMonsters.forEach((am,i)=>{
+    const m=am.monster;
+    const tc=TYPE_COLORS[m.type]||'#ff4d4d';
+    const lat=playerLat||-5.45,lng=playerLng||105.26;
+    const off=()=>(Math.random()-0.5)*0.0006;
+    const html=`<div style="text-align:center;">
+      <div style="background:rgba(255,50,50,0.95);color:#fff;font-size:8px;font-weight:900;
+        padding:1px 6px;border-radius:5px;margin-bottom:2px;white-space:nowrap;">⚡ AKTIF</div>
+      <div style="font-size:26px;filter:drop-shadow(0 0 10px ${tc});">${m.emoji}</div>
+      <div style="background:${tc}ee;color:#fff;font-size:8px;font-weight:700;
+        padding:1px 5px;border-radius:5px;margin-top:-4px;white-space:nowrap;">${m.name}</div>
+    </div>`;
+    const mi=L.divIcon({html,iconSize:[46,62],iconAnchor:[23,62],className:''});
+    monsterMarkers['ar_'+i]=L.marker([lat+off(),lng+off()],{icon:mi,zIndexOffset:600+i})
+      .addTo(map)
+      .bindPopup(`<b>${m.emoji} ${m.name}</b><br>⚡ Muncul di sekitarmu!<br><i>Buka AR Hunt untuk menangkap!</i>`);
+  });
+  // Caught history
+  caughtHistory.slice(-15).forEach((h,i)=>{
+    const m=MONSTERS.find(x=>x.id===h.id);
+    if(!m||!h.lat||!h.lng)return;
+    const html=`<div style="font-size:18px;opacity:0.55;filter:drop-shadow(0 1px 4px rgba(79,195,247,0.5));">${m.emoji}</div>`;
+    const ci=L.divIcon({html,iconSize:[24,24],iconAnchor:[12,12],className:''});
+    monsterMarkers['h'+i]=L.marker([h.lat,h.lng],{icon:ci})
+      .addTo(map).bindPopup(`<b>${m.emoji} ${m.name}</b><br>✅ Sudah ditangkap`);
+  });
+}
+function centerMap(){
+  if(!map||!playerLat)return;
+  map.setView([playerLat,playerLng],15,{animate:true});
+}
+function reshuffleMapMonsters(){
+  spawnMapMonsters();
+  refreshMapDisplay();
+}
+
+// ══════════════════════════════════════════
+// TABS
+// ══════════════════════════════════════════
+function switchTab(tab){
+  currentTab=tab;
+  ['col-screen','map-screen','dex-screen','shop-screen'].forEach(id=>{
+    const el=document.getElementById(id);if(el)el.style.display='none';
+  });
+  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('xhair').style.display='none';
+  document.getElementById('radar').style.display='none';
+  document.getElementById('hint').style.display='none';
+
+  // Show/hide DOM monsters
+  document.getElementById('ar-monsters-layer')||document.getElementById('monsters-layer');
+  const ml=document.getElementById('ar-monsters-layer')||document.getElementById('monsters-layer');
+  if(ml)ml.style.display=tab==='ar'?'block':'none';
+
+  if(tab==='ar'){
+    document.getElementById('nav-ar').classList.add('active');
+    document.getElementById('xhair').style.display='block';
+    document.getElementById('radar').style.display='block';
+    document.getElementById('hint').style.display='block';
+    updateArHud();
+  } else if(tab==='col'){
+    document.getElementById('nav-col').classList.add('active');
+    document.getElementById('col-screen').style.display='flex';
+    renderCollection();updateColStats();
+  } else if(tab==='map'){
+    document.getElementById('nav-map').classList.add('active');
+    document.getElementById('map-screen').style.display='flex';
+    setTimeout(()=>{initMap();if(map){map.invalidateSize();if(playerLat)centerMap();}refreshMapDisplay();},120);
+  } else if(tab==='dex'){
+    document.getElementById('nav-dex').classList.add('active');
+    document.getElementById('dex-screen').style.display='flex';
+    renderDex();
+  } else if(tab==='shop'){
+    const ns=document.getElementById('nav-shop');if(ns)ns.classList.add('active');
+    document.getElementById('shop-screen').style.display='flex';
+    shopTab('sell');updateShopCoins();
+  }
+}
+
+// ══ SHOP SYSTEM ══
+let currentShopTab='sell';
+function shopTab(t){
+  currentShopTab=t;
+  const sell=document.getElementById('shop-sell-panel');
+  const buy=document.getElementById('shop-buy-panel');
+  const ts=document.getElementById('shop-tab-sell');
+  const tb=document.getElementById('shop-tab-buy');
+  if(!sell||!buy)return;
+  if(t==='sell'){
+    sell.style.display='block';buy.style.display='none';
+    ts.style.background='rgba(244,196,48,0.12)';ts.style.color='#f4c430';
+    tb.style.background='none';tb.style.color='rgba(255,255,255,0.4)';
+    renderSellList();
+  } else {
+    sell.style.display='none';buy.style.display='block';
+    tb.style.background='rgba(79,195,247,0.12)';tb.style.color='#4fc3f7';
+    ts.style.background='none';ts.style.color='rgba(255,255,255,0.4)';
+    renderBuyList();
+  }
+  updateShopCoins();
+}
+function updateShopCoins(){
+  const el=document.getElementById('shop-coins');if(el)el.textContent='🪙 '+coins;
+  const cv=document.getElementById('coin-val');if(cv)cv.textContent='🪙 '+coins;
+}
+function getSellPrice(m){return RARITY_SELL[m.rarity]||10;}
+function renderSellList(){
+  const list=document.getElementById('sell-list');
+  if(!list)return;list.innerHTML='';
+  const owned=MONSTERS.filter(m=>(collection[m.id]||0)>0);
+  if(!owned.length){
+    list.innerHTML='<div style="text-align:center;padding:40px 0;color:rgba(255,255,255,0.3);font-size:14px;">Belum ada monster.<br>Tangkap dulu!</div>';
+    return;
+  }
+  owned.sort((a,b)=>(collection[b.id]||0)-(collection[a.id]||0));
+  owned.forEach(m=>{
+    const cnt=collection[m.id]||0;
+    const tc=TYPE_COLORS[m.type]||'#888';
+    const price=getSellPrice(m);
+    const card=document.createElement('div');card.className='sell-card';
+    card.innerHTML=`<div class="sc-emoji">${m.emoji}</div>
+      <div class="sc-info">
+        <div class="sc-name">${m.name}</div>
+        <div class="sc-meta">
+          <span style="background:${tc}22;color:${tc};border:1px solid ${tc}44;padding:1px 7px;border-radius:8px;font-size:10px;">${m.type}</span>
+          <span style="color:rgba(255,255,255,0.3);margin-left:5px;font-size:10px;">${RARITY_STARS[m.rarity]||''}</span>
+        </div>
+        <div class="sc-count">Dimiliki: <b>${cnt}</b> ekor</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end;">
+        <div style="color:#f4c430;font-size:11px;font-weight:800;">🪙${price}/ekor</div>
+        <button class="sell-btn" onclick="sellMonster('${m.id}',1)">Jual 1</button>
+        ${cnt>=5?`<button class="sell-btn" style="font-size:10px;padding:5px 10px;" onclick="sellMonster('${m.id}',5)">Jual 5<br><span style="font-size:9px;opacity:.7;">+${price*5}🪙</span></button>`:''}
+        ${cnt>=10?`<button class="sell-btn" style="font-size:10px;padding:5px 10px;background:linear-gradient(135deg,#ff8c00,#e53935);" onclick="sellMonster('${m.id}',${cnt})">Jual Semua<br><span style="font-size:9px;opacity:.7;">+${price*cnt}🪙</span></button>`:''}
+      </div>`;
+    list.appendChild(card);
+  });
+}
+function sellMonster(id,qty){
+  qty=parseInt(qty);
+  const cnt=collection[id]||0;
+  if(cnt<qty){showNotif('⚠️ Tidak cukup monster!');return;}
+  const m=MONSTERS.find(x=>x.id===id);if(!m)return;
+  const price=getSellPrice(m)*qty;
+  collection[id]=cnt-qty;
+  if(collection[id]<=0)delete collection[id];
+  coins+=price;
+  updateShopCoins();renderSellList();
+  showNotif('💰 +'+price+'🪙 dari '+qty+'× '+m.name+'!');
+  playSellSound();
+}
+function renderBuyList(){
+  const list=document.getElementById('buy-list');
+  if(!list)return;list.innerHTML='';
+  POKEBALLS.forEach(b=>{
+    if(b.shopCost===0)return;
+    const canAfford=coins>=b.shopCost;
+    const can3=coins>=b.shopCost*3;
+    const card=document.createElement('div');card.className='buy-card';
+    card.innerHTML=`<div class="bc-ball">${makeBallSvg(b,44)}</div>
+      <div class="bc-info">
+        <div class="bc-name">${b.name}</div>
+        <div class="bc-desc">${b.desc}<br>
+          <span style="color:#f4c430;font-size:10px;">Catch ×${b.catchBonus===99?'∞':b.catchBonus}</span>
+        </div>
+        <div class="bc-owned">Dimiliki: ${b.owned} bola</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end;">
+        <div style="color:#f4c430;font-size:12px;font-weight:800;white-space:nowrap;">🪙${b.shopCost}</div>
+        <button class="buy-btn${canAfford?'':' no-coin'}" onclick="buyBall('${b.id}',1)">Beli 1<br><span style="font-size:9px;opacity:.7;">${b.shopCost}🪙</span></button>
+        ${b.shopCost<=200?`<button class="buy-btn${can3?'':' no-coin'}" style="font-size:10px;padding:5px 10px;" onclick="buyBall('${b.id}',3)">Beli 3<br><span style="font-size:9px;opacity:.7;">${b.shopCost*3}🪙</span></button>`:''}
+      </div>`;
+    list.appendChild(card);
+  });
+  const info=document.createElement('div');
+  info.style.cssText='text-align:center;padding:16px 0;color:rgba(255,255,255,0.2);font-size:11px;';
+  info.textContent='⚪ Poké Ball gratis tidak terbatas';
+  list.appendChild(info);
+}
+function buyBall(id,qty){
+  qty=parseInt(qty);
+  const b=POKEBALLS.find(x=>x.id===id);if(!b)return;
+  const total=b.shopCost*qty;
+  if(coins<total){showNotif('🪙 Koin tidak cukup! Jual monster dulu.');return;}
+  coins-=total;b.owned+=qty;
+  updateShopCoins();renderBuyList();updateBallBtn();
+  showNotif('🎉 '+b.name+' ×'+qty+' dibeli! -'+total+'🪙');
+  playBuySound();
+}
+function playSellSound(){
+  if(!audioCtx)return;const now=audioCtx.currentTime;
+  [[392,0],[523,0.1],[659,0.2]].forEach(([f,t])=>{
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type='triangle';o.frequency.value=f;
+    g.gain.setValueAtTime(0.25,now+t);g.gain.exponentialRampToValueAtTime(0.001,now+t+0.2);
+    o.connect(g);g.connect(audioCtx.destination);o.start(now+t);o.stop(now+t+0.25);
+  });
+}
+function playBuySound(){
+  if(!audioCtx)return;const now=audioCtx.currentTime;
+  [[523,0],[659,0.1],[784,0.2],[1047,0.3]].forEach(([f,t])=>{
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type='sine';o.frequency.value=f;
+    g.gain.setValueAtTime(0.3,now+t);g.gain.exponentialRampToValueAtTime(0.001,now+t+0.22);
+    o.connect(g);g.connect(audioCtx.destination);o.start(now+t);o.stop(now+t+0.28);
+  });
+}
+
+// ══════════════════════════════════════════
+// DOM-BASED MONSTER RENDERING
+// Solves the mobile canvas emoji bug completely
+// ══════════════════════════════════════════
+function createDomMonster(am){
+  const m=am.monster;
+  const tc=TYPE_COLORS[m.type]||'#888';
+  const wrap=document.createElement('div');
+  wrap.id='dom-monster-'+am.uid;
+  wrap.style.cssText=`
+    position:absolute;
+    display:flex;flex-direction:column;align-items:center;
+    pointer-events:all;
+    z-index:10;
+    transition:transform 0.05s linear;
+    cursor:pointer;
+  `;
+
+  // HP bar
+  const hpWrap=document.createElement('div');
+  hpWrap.style.cssText='width:64px;height:6px;background:rgba(0,0,0,0.5);border-radius:3px;margin-bottom:4px;overflow:hidden;';
+  const hpFill=document.createElement('div');
+  hpFill.id='hp-'+am.uid;
+  hpFill.style.cssText='height:100%;background:#4caf50;border-radius:3px;width:100%;transition:width 0.4s;';
+  hpWrap.appendChild(hpFill);
+
+  // Name tag
+  const nameTag=document.createElement('div');
+  nameTag.style.cssText=`
+    background:rgba(0,0,0,0.75);color:#fff;font-size:11px;font-weight:700;
+    padding:2px 8px;border-radius:8px;margin-bottom:3px;white-space:nowrap;
+    border:1px solid ${tc}88;
+  `;
+  nameTag.textContent=m.name;
+
+  // Emoji — plain HTML div, renders perfectly on all mobile browsers
+  const emojiDiv=document.createElement('div');
+  emojiDiv.style.cssText=`
+    font-size:62px;
+    line-height:1;
+    filter:drop-shadow(0 0 12px ${tc});
+    animation:monsterBob 2.5s ease-in-out infinite;
+    animation-delay:${am.bobDelay||0}s;
+    user-select:none;
+  `;
+  emojiDiv.textContent=m.emoji.replace(/\s/g,'');
+
+  // Type badge
+  const badge=document.createElement('div');
+  badge.style.cssText=`
+    background:${tc}33;color:${tc};border:1px solid ${tc}88;
+    font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;margin-top:3px;
+  `;
+  badge.textContent=m.type+' '+( RARITY_STARS[m.rarity]||'');
+
+  wrap.appendChild(hpWrap);
+  wrap.appendChild(nameTag);
+  wrap.appendChild(emojiDiv);
+  wrap.appendChild(badge);
+
+  // Tap to select
+  wrap.addEventListener('click',()=>{
+    activeTarget=am;
+    updateArHud();
+    // pulse flash
+    wrap.style.transform='scale(1.15)';
+    setTimeout(()=>wrap.style.transform='',200);
+    showNotif(`🎯 ${m.name} dipilih!`);
+  });
+
+  document.getElementById('ar-monsters-layer').appendChild(wrap);
+  am.domEl=wrap;
+  positionDomMonster(am);
+}
+
+function positionDomMonster(am){
+  if(!am.domEl)return;
+  const el=am.domEl;
+  const w=el.offsetWidth||80, h=el.offsetHeight||100;
+  el.style.left=(am.x - w/2)+'px';
+  el.style.top=(am.y - h/2)+'px';
+}
+
+function removeDomMonster(am){
+  if(am.domEl){am.domEl.remove();am.domEl=null;}
+}
+
+function updateDomMonsterHp(am){
+  const fill=document.getElementById('hp-'+am.uid);
+  if(!fill)return;
+  const pct=am.hp/am.maxHp;
+  fill.style.width=(pct*100)+'%';
+  fill.style.background=pct>.6?'#4caf50':pct>.3?'#ffc107':'#f44336';
+}
+
+function flashDomMonster(am, color='#ff4444'){
+  if(!am.domEl)return;
+  am.domEl.style.filter=`drop-shadow(0 0 20px ${color})`;
+  setTimeout(()=>{if(am.domEl)am.domEl.style.filter='';},400);
+}
+
+// ══════════════════════════════════════════
+// SPAWN AR MONSTERS
+// ══════════════════════════════════════════
+function weightedRandom(){
+  const pool=[];
+  MONSTERS.forEach(m=>{for(let i=0;i<(RARITY_WEIGHT[m.rarity]||10);i++)pool.push(m);});
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+
+function scheduleArSpawns(){
+  setInterval(()=>{
+    if(arMonsters.length<MAX_AR_MONSTERS) spawnArMonster();
+  },5000);
+}
+
+function spawnArMonster(){
+  if(arMonsters.length>=MAX_AR_MONSTERS)return;
+  const onscreen=new Set(arMonsters.map(a=>a.monster.id));
+  let m, tries=0;
+  do{m=weightedRandom();tries++;}while(onscreen.has(m.id)&&tries<20);
+
+  // Single monster — centered with slight jitter
+  const jx=(Math.random()-0.5)*0.18, jy=(Math.random()-0.5)*0.10;
+  const mx=canvas.width*(0.5+jx);
+  const my=canvas.height*(0.28+jy);
+  const zoneIdx=0;
+
+  const am={
+    monster:{...m},
+    x:mx, y:my,
+    hp:m.hp, maxHp:m.hp,
+    zoneIdx,
+    bobDelay:Math.random()*2,
+    uid:'arm_'+Date.now()+'_'+Math.floor(Math.random()*9999),
+    anim:{glowPhase:Math.random()*Math.PI*2, sparkles:[]},
+    domEl:null
+  };
+  arMonsters.push(am);
+  if(!activeTarget) activeTarget=am;
+  createDomMonster(am);
+  updateArHud();
+  refreshMapDisplay();
+  playSpawnSound();
+  showNotif(`✨ ${m.emoji} ${m.name} muncul! [${m.rarity}]`);
+}
+
+function addSparkle(am){
+  const a=Math.random()*Math.PI*2, sp=1+Math.random()*3;
+  am.anim.sparkles.push({
+    x:am.x,y:am.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,
+    life:1,color:TYPE_COLORS[am.monster.type]||'#f4c430',size:3+Math.random()*4
+  });
+}
+
+// ══════════════════════════════════════════
+// AR HUD
+// ══════════════════════════════════════════
+function updateArHud(){
+  const panel=document.getElementById('monster-panel');
+  if(arMonsters.length===0){
+    panel.classList.remove('show');
+    document.getElementById('catch-fab').classList.add('disabled');
+    document.getElementById('catch-fab').innerHTML='🔍';
+    document.getElementById('hint').textContent='Menunggu monster muncul...';
+    return;
+  }
+  if(!activeTarget||!arMonsters.includes(activeTarget)) activeTarget=arMonsters[0];
+  const tgt=activeTarget;
+  document.getElementById('mp-name').textContent=`${tgt.monster.emoji} ${tgt.monster.name}`;
+  const tc=TYPE_COLORS[tgt.monster.type]||'#888';
+  const b=document.getElementById('mp-type');
+  b.textContent=tgt.monster.type;
+  b.style.cssText=`background:${tc}33;color:${tc};border:1px solid ${tc}66;display:inline-block;
+    padding:2px 10px;border-radius:10px;font-size:11px;font-weight:600;margin-bottom:6px;`;
+  const pct=tgt.hp/tgt.maxHp;
+  const f=document.getElementById('mp-hp-fill');
+  f.style.width=(pct*100)+'%';
+  f.style.background=pct>.6?'#4caf50':pct>.3?'#ffc107':'#f44336';
+  document.getElementById('mp-rarity').textContent=RARITY_STARS[tgt.monster.rarity]||'';
+  panel.classList.add('show');
+  document.getElementById('catch-fab').classList.remove('disabled');
+  document.getElementById('catch-fab').innerHTML='🎯';
+  const n=arMonsters.length;
+  document.getElementById('hint').textContent=
+    n>1?`${n} monster muncul! Tap monster untuk memilih`:`Tap 🎯 untuk menangkap ${tgt.monster.name}!`;
+}
+
+// ══════════════════════════════════════════
+// THROW BALL
+// ══════════════════════════════════════════
+function throwBall(){
+  if(isThrowing||currentTab!=='ar'||arMonsters.length===0)return;
+  if(!activeTarget||!arMonsters.includes(activeTarget)) activeTarget=arMonsters[0];
+  const tgt=activeTarget;
+  isThrowing=true;
+  document.getElementById('catch-fab').classList.add('disabled');
+  document.getElementById('catch-fab').innerHTML='⏳';
+  animatePokeball(tgt.x,tgt.y,()=>{
+    const idx=arMonsters.indexOf(tgt);
+    if(idx===-1){isThrowing=false;updateArHud();return;}
+    const ballBonus=selectedBall.catchBonus||1.0;
+    const chance=Math.min(0.98,selectedBall.catchBonus>=99?1:(0.42+(0.3*(1-tgt.hp/tgt.maxHp)))*ballBonus);
+    if(selectedBall.owned>0&&selectedBall.catchBonus<99)selectedBall.owned--;
+    updateBallBtn();
+    if(Math.random()<chance){
+      arMonsters.splice(idx,1);
+      removeDomMonster(tgt);
+      if(activeTarget===tgt) activeTarget=arMonsters[0]||null;
+      catchMonster(tgt.monster,tgt.x,tgt.y);
+    } else {
+      tgt.hp=Math.max(8,tgt.hp-Math.floor(tgt.maxHp*0.2));
+      updateDomMonsterHp(tgt);
+      flashDomMonster(tgt,'#ff2222');
+      for(let i=0;i<10;i++) addSparkle(tgt);
+      playMissSound();
+    showNotif('💨 Meleset! Coba lagi!');
+      isThrowing=false;
+      updateArHud();
+    }
+  });
+}
+
+function animatePokeball(targetX,targetY,cb){
+  const ball=document.getElementById('pokeball-anim');
+  const startX=window.innerWidth/2;
+  ball.style.opacity='1';ball.style.left=startX+'px';
+  ball.style.bottom='140px';ball.style.transform='translateX(-50%)';
+  const dur=520,t0=performance.now();
+  function tick(now){
+    const p=Math.min((now-t0)/dur,1);
+    const e=p<.5?2*p*p:-1+(4-2*p)*p;
+    const x=startX+(targetX-startX)*e;
+    const y=window.innerHeight-140-(window.innerHeight-140-targetY)*e;
+    const arc=Math.sin(p*Math.PI)*-80;
+    ball.style.left=x+'px';ball.style.bottom=(window.innerHeight-y)+'px';
+    ball.style.transform=`translateX(-50%) translateY(${arc}px) rotate(${p*720}deg)`;
+    if(p<1) requestAnimationFrame(tick);
+    else{ball.style.opacity='0';setTimeout(cb,260);}
+  }
+  requestAnimationFrame(tick);
+}
+
+// ══════════════════════════════════════════
+// CATCH
+// ══════════════════════════════════════════
+function catchMonster(m,cx,cy){
+  const tc=TYPE_COLORS[m.type]||'#f4c430';
+  score+=m.xp;xp+=m.xp;totalCaught++;totalXP+=m.xp;
+  coins+=Math.ceil(getSellPrice(m)*0.3); // small coin bonus on catch
+  updateShopCoins();
+  collection[m.id]=(collection[m.id]||0)+1;
+  caughtHistory.push({id:m.id,lat:playerLat,lng:playerLng,ts:Date.now()});
+  document.getElementById('score-val').textContent=score;
+  updateXP();
+  playCatchSound();
+  startCatchAnim(cx,cy,tc,()=>{
+    showCaughtScreen(m);
+    refreshMapDisplay();
+    if(caughtHistory.length%3===0) reshuffleMapMonsters();
+  });
+}
+
+// ══════════════════════════════════════════
+// CATCH ANIMATION (canvas, no emoji — just fx)
+// ══════════════════════════════════════════
+function startCatchAnim(cx,cy,color,onDone){
+  const COLS=['#f4c430','#ff4d4d','#4fc3f7','#32cd32','#ff6b35','#9c88ff','#fff','#ffaa00'];
+  const confetti=[];
+  for(let i=0;i<70;i++){
+    const a=Math.random()*Math.PI*2,sp=2+Math.random()*9;
+    confetti.push({
+      x:cx,y:cy,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-4,
+      color:COLS[Math.floor(Math.random()*COLS.length)],
+      size:4+Math.random()*9,rotation:Math.random()*360,
+      rotSpeed:(Math.random()-0.5)*14,life:1,
+      decay:0.009+Math.random()*0.011,
+      shape:Math.random()<0.5?'rect':'circle'
+    });
+  }
+  catchAnim={
+    active:true,phase:0,cx,cy,color,confetti,done:false,onDone,
+    rings:[{r:0,maxR:240,w:7},{r:0,maxR:180,w:4},{r:0,maxR:120,w:3}]
+  };
+}
+
+function drawCatchAnim(){
+  if(!catchAnim.active)return;
+  catchAnim.phase+=0.05;
+  const{cx,cy,color,phase}=catchAnim;
+
+  // Screen flash
+  if(phase<0.5){
+    ctx.save();ctx.globalAlpha=Math.max(0,(0.5-phase)*1.8);ctx.fillStyle=color;
+    ctx.fillRect(0,0,canvas.width,canvas.height);ctx.restore();
+  }
+  // Glow implode
+  if(phase<0.7){
+    const g=ctx.createRadialGradient(cx,cy,0,cx,cy,100+phase*60);
+    g.addColorStop(0,color+'bb');g.addColorStop(1,color+'00');
+    ctx.save();ctx.globalAlpha=Math.max(0,0.85-phase*1.2);ctx.fillStyle=g;
+    ctx.beginPath();ctx.arc(cx,cy,100+phase*60,0,Math.PI*2);ctx.fill();ctx.restore();
+  }
+  // Rings
+  if(phase>0.2){
+    catchAnim.rings.forEach(r=>{
+      r.r=Math.min(r.r+6,r.maxR);
+      const op=Math.max(0,1-(r.r/r.maxR));
+      if(op>0){
+        ctx.save();ctx.globalAlpha=op*0.9;ctx.strokeStyle=color;ctx.lineWidth=r.w;
+        ctx.beginPath();ctx.arc(cx,cy,r.r,0,Math.PI*2);ctx.stroke();ctx.restore();
+      }
+    });
+  }
+  // Confetti
+  if(phase>0.3){
+    catchAnim.confetti.forEach(c=>{
+      c.x+=c.vx;c.y+=c.vy;c.vy+=0.22;c.vx*=0.98;c.life-=c.decay;c.rotation+=c.rotSpeed;
+      if(c.life>0){
+        ctx.save();ctx.globalAlpha=c.life;ctx.fillStyle=c.color;
+        ctx.translate(c.x,c.y);ctx.rotate(c.rotation*Math.PI/180);
+        if(c.shape==='rect') ctx.fillRect(-c.size/2,-c.size/4,c.size,c.size/2);
+        else{ctx.beginPath();ctx.arc(0,0,c.size/2,0,Math.PI*2);ctx.fill();}
+        ctx.restore();
+      }
+    });
+    catchAnim.confetti=catchAnim.confetti.filter(c=>c.life>0);
+  }
+  // "TERTANGKAP!" text (plain text, no emoji, works on canvas mobile)
+  if(phase>0.4&&phase<2.2){
+    const sc=Math.min((phase-0.4)*2,1);
+    ctx.save();ctx.globalAlpha=Math.min((phase-0.4)*2.5,1);
+    ctx.font=`bold ${Math.round(28*sc)}px sans-serif`;
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.shadowColor=color;ctx.shadowBlur=20;ctx.fillStyle='#fff';
+    ctx.fillText('TERTANGKAP!',cx,cy);
+    ctx.restore();
+  }
+  // Done
+  if(phase>3&&catchAnim.confetti.length===0&&!catchAnim.done){
+    catchAnim.done=true;catchAnim.active=false;
+    if(catchAnim.onDone)catchAnim.onDone();
+  }
+}
+
+function updateXP(){
+  while(xp>=xpToNext){xp-=xpToNext;level++;xpToNext=Math.floor(xpToNext*1.4);showNotif('Level Up! Level '+level);}
+  document.getElementById('lv-badge').textContent='LV '+level;
+  document.getElementById('xp-fill').style.width=(xp/xpToNext*100)+'%';
+}
+
+function showCaughtScreen(m){
+  document.getElementById('caught-screen').style.display='flex';
+  document.getElementById('caught-emo').textContent=m.emoji;
+  document.getElementById('caught-title').textContent=m.name.toUpperCase()+' TERTANGKAP!';
+  document.getElementById('caught-desc').textContent='Tipe: '+m.type+' • '+m.rarity;
+  document.getElementById('caught-xp').textContent='+'+m.xp+' XP';
+  document.getElementById('cs-hp').textContent=m.hp;
+  document.getElementById('cs-type').textContent=m.type;
+  document.getElementById('cs-rare').textContent=RARITY_STARS[m.rarity]||'★';
+  const rem=document.getElementById('caught-remaining');
+  if(rem) rem.textContent=arMonsters.length>0?arMonsters.length+' monster lain masih di sekitarmu!':'Monster baru akan muncul sebentar lagi...';
+}
+
+function hideCaught(){
+  document.getElementById('caught-screen').style.display='none';
+  isThrowing=false;
+  updateArHud();
+}
+
+// ══════════════════════════════════════════
+// COLLECTION & DEX
+// ══════════════════════════════════════════
+function filterCol(type,btn){
+  colFilter=type;
+  document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');renderCollection();
+}
+function renderCollection(){
+  const grid=document.getElementById('monster-grid');grid.innerHTML='';
+  const list=colFilter==='all'?MONSTERS:MONSTERS.filter(m=>m.type===colFilter);
+  list.forEach(m=>{
+    const cnt=collection[m.id]||0,locked=cnt===0;
+    const tc=TYPE_COLORS[m.type]||'#888';
+    const card=document.createElement('div');
+    card.className='mc'+(locked?' locked':'');
+    card.innerHTML='<div class="mc-emo">'+m.emoji+'</div><div class="mc-name">'+(locked?'???':m.name)+'</div><div class="mc-cnt">'+(locked?'?':'x'+cnt)+'</div><div class="mc-rarity" style="color:'+tc+'">'+(locked?'':RARITY_STARS[m.rarity]||'')+'</div>';
+    if(!locked)card.onclick=()=>showDetail(m);
+    grid.appendChild(card);
+  });
+}
+function updateColStats(){
+  document.getElementById('cs-caught').textContent=totalCaught;
+  document.getElementById('cs-types').textContent=Object.keys(collection).length+'/'+MONSTERS.length;
+  document.getElementById('cs-score').textContent=totalXP;
+}
+function renderDex(){
+  const q=(document.getElementById('dex-search').value||'').toLowerCase();
+  const list=MONSTERS.filter(m=>!q||m.name.toLowerCase().includes(q)||m.type.toLowerCase().includes(q));
+  const el=document.getElementById('dex-list');el.innerHTML='';
+  document.getElementById('dex-progress').textContent=Object.keys(collection).length+'/'+MONSTERS.length;
+  list.forEach(m=>{
+    const cnt=collection[m.id]||0,locked=cnt===0;
+    const tc=TYPE_COLORS[m.type]||'#888';
+    const row=document.createElement('div');
+    row.style.cssText='display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.06);cursor:pointer;';
+    row.innerHTML='<div style="font-size:28px;width:36px;text-align:center;'+(locked?'filter:grayscale(1);opacity:0.3':'')+'">'+ m.emoji+'</div><div style="flex:1;min-width:0;"><div style="color:'+(locked?'rgba(255,255,255,0.3)':'#fff')+';font-size:13px;font-weight:700;">'+(locked?'???':m.name)+'</div><div style="display:flex;gap:6px;align-items:center;margin-top:2px;"><span style="background:'+tc+'33;color:'+tc+';border:1px solid '+tc+'55;padding:1px 7px;border-radius:8px;font-size:10px;">'+m.type+'</span><span style="color:rgba(255,255,255,0.4);font-size:10px;">'+(RARITY_STARS[m.rarity]||'')+'</span></div></div><div style="text-align:right;color:'+(cnt?'#f4c430':'rgba(255,255,255,0.25)')+';font-size:12px;font-weight:700;">'+(cnt?'x'+cnt:'—')+'</div>';
+    if(!locked)row.onclick=()=>showDetail(m);
+    el.appendChild(row);
+  });
+  if(!list.length)el.innerHTML='<p style="color:rgba(255,255,255,0.3);text-align:center;padding:40px 0;">Tidak ditemukan</p>';
+}
+function showDetail(m){
+  document.getElementById('det-emoji').textContent=m.emoji;
+  document.getElementById('det-name').textContent=m.name;
+  const tc=TYPE_COLORS[m.type]||'#888';
+  const b=document.getElementById('det-type-badge');
+  b.textContent=m.type;
+  b.style.cssText='background:'+tc+'33;color:'+tc+';border:1px solid '+tc+'55;padding:4px 16px;border-radius:20px;font-size:12px;font-weight:700;display:inline-block;';
+  document.getElementById('det-rarity').textContent=RARITY_STARS[m.rarity]||'';
+  document.getElementById('det-hp').textContent=m.hp;
+  document.getElementById('det-xp').textContent=m.xp;
+  document.getElementById('det-count').textContent=collection[m.id]||0;
+  document.getElementById('det-atk').textContent=m.atk;
+  document.getElementById('det-desc').textContent=m.desc;
+  document.getElementById('detail-screen').style.display='flex';
+}
+function closeDetail(){document.getElementById('detail-screen').style.display='none';}
+
+let notifTmr;
+function showNotif(msg){
+  const el=document.getElementById('notif');
+  el.textContent=msg;el.classList.add('show');
+  clearTimeout(notifTmr);notifTmr=setTimeout(()=>el.classList.remove('show'),2600);
+}
+
+// ══════════════════════════════════════════
+// GAME LOOP — canvas only does particles + glow aura + catch fx
+// ══════════════════════════════════════════
+function gameLoop(ts){
+  t=ts*0.001;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if(currentTab==='ar'){
+    drawParticles();
+    // Draw canvas glow aura behind DOM monsters
+    arMonsters.forEach(am=>drawMonsterGlowAura(am));
+    // Draw sparkles
+    arMonsters.forEach(am=>drawSparkles(am));
+    // Selection ring
+    if(activeTarget&&arMonsters.includes(activeTarget)) drawSelectionRing(activeTarget);
+    // Emit random sparkles
+    arMonsters.forEach(am=>{if(Math.random()<0.2) addSparkle(am);});
+  }
+  if(catchAnim.active) drawCatchAnim();
+  loopId=requestAnimationFrame(gameLoop);
+}
+
+function drawParticles(){
+  particles.forEach(p=>{
+    p.y-=p.speed;
+    if(p.y<-10){p.y=canvas.height+10;p.x=Math.random()*canvas.width;}
+    ctx.save();ctx.globalAlpha=0.18+0.18*Math.sin(t*1.5+p.phase);ctx.fillStyle=p.color;
+    ctx.beginPath();ctx.arc(p.x+Math.sin(t+p.phase)*8,p.y,p.size,0,Math.PI*2);ctx.fill();ctx.restore();
+  });
+}
+
+function drawMonsterGlowAura(am){
+  const tc=TYPE_COLORS[am.monster.type]||'#f4c430';
+  const type=am.monster.type;
+  const ph=am.anim.glowPhase;
+  const mx=am.x, my=am.y;
+  const sz=55; // canvas aura size
+
+  if(type==='Api'){
+    for(let i=0;i<5;i++){
+      const a=t*2+i*(Math.PI*2/5)+ph;
+      ctx.save();ctx.globalAlpha=0.25+0.2*Math.sin(t*3+i);ctx.fillStyle=i%2?'#ff4500':'#ffaa00';
+      ctx.beginPath();ctx.arc(mx+Math.cos(a)*sz*0.7,my+Math.sin(a)*sz*0.5,4,0,Math.PI*2);ctx.fill();ctx.restore();
+    }
+  } else if(type==='Listrik'){
+    for(let i=0;i<3;i++){
+      const a=t*4+i*(Math.PI*2/3)+ph;
+      ctx.save();ctx.strokeStyle='#f4c430';ctx.lineWidth=2;ctx.globalAlpha=0.3+0.5*Math.random();
+      ctx.beginPath();ctx.moveTo(mx+Math.cos(a)*sz*0.5,my+Math.sin(a)*sz*0.5);
+      ctx.lineTo(mx+Math.cos(a)*(sz*0.5+16+Math.random()*10),my+Math.sin(a)*(sz*0.5+16+Math.random()*10));
+      ctx.stroke();ctx.restore();
+    }
+  } else if(type==='Es'){
+    for(let i=0;i<4;i++){
+      const a=t*1.2+i*(Math.PI/2)+ph,r=sz*0.8;
+      ctx.save();ctx.globalAlpha=0.4+0.3*Math.sin(t*2+i);ctx.strokeStyle='#aaddff';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.arc(mx+Math.cos(a)*r,my+Math.sin(a)*r*0.5,5,0,Math.PI*2);ctx.stroke();ctx.restore();
+    }
+  } else if(type==='Hantu'){
+    for(let i=0;i<2;i++){
+      ctx.save();ctx.globalAlpha=0.1+0.07*Math.sin(t*1.5+i+ph);ctx.strokeStyle=tc;ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.arc(mx,my,sz*(0.8+i*0.3),0,Math.PI*2);ctx.stroke();ctx.restore();
+    }
+  } else if(type==='Psikis'){
+    for(let i=0;i<3;i++){
+      const a=t*2.2+i*(Math.PI*2/3)+ph;
+      ctx.save();ctx.globalAlpha=0.4+0.3*Math.sin(t*2+i);ctx.fillStyle='#ff44aa';
+      ctx.beginPath();ctx.arc(mx+Math.cos(a)*sz*0.75,my+Math.sin(a)*sz*0.75,5,0,Math.PI*2);ctx.fill();ctx.restore();
+    }
+  } else {
+    // Default radial glow
+    const g=ctx.createRadialGradient(mx,my,10,mx,my,sz*0.9);
+    g.addColorStop(0,tc+'33');g.addColorStop(1,tc+'00');
+    ctx.save();ctx.globalAlpha=0.6+0.2*Math.sin(t*2+ph);ctx.fillStyle=g;
+    ctx.beginPath();ctx.arc(mx,my,sz*0.9,0,Math.PI*2);ctx.fill();ctx.restore();
+  }
+}
+
+function drawSparkles(am){
+  am.anim.sparkles=am.anim.sparkles.filter(s=>s.life>0);
+  am.anim.sparkles.forEach(s=>{
+    s.x+=s.vx;s.y+=s.vy;s.vy+=0.08;s.life-=0.03;
+    ctx.save();ctx.globalAlpha=s.life;ctx.fillStyle=s.color;
+    ctx.beginPath();ctx.arc(s.x,s.y,s.size*s.life,0,Math.PI*2);ctx.fill();ctx.restore();
+  });
+}
+
+function drawSelectionRing(am){
+  ctx.save();
+  ctx.strokeStyle='#f4c430';ctx.lineWidth=2.5;
+  ctx.setLineDash([8,5]);ctx.lineDashOffset=-t*25;
+  ctx.globalAlpha=0.75+0.25*Math.sin(t*4);
+  ctx.beginPath();ctx.arc(am.x,am.y,58+Math.sin(t*3)*4,0,Math.PI*2);ctx.stroke();
+  ctx.restore();
+}
+
+function rrect(c,x,y,w,h,r){
+  c.beginPath();c.moveTo(x+r,y);c.lineTo(x+w-r,y);c.quadraticCurveTo(x+w,y,x+w,y+r);
+  c.lineTo(x+w,y+h-r);c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  c.lineTo(x+r,y+h);c.quadraticCurveTo(x,y+h,x,y+h-r);
+  c.lineTo(x,y+r);c.quadraticCurveTo(x,y,x+r,y);c.closePath();
+}
+
+</script>
+</body>
+</html>
